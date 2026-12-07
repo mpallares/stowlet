@@ -2,6 +2,7 @@
 import type { Metadata } from 'next';
 import { PageShell } from '@/components/PageShell';
 import {
+  COMPANY_COUNTRY,
   COMPANY_NAME,
   GOVERNING_LAW,
   LEGAL_LAST_UPDATED,
@@ -21,8 +22,9 @@ export default function TermsPage() {
       <h1>Terms of service</h1>
       <p>
         Last updated {LEGAL_LAST_UPDATED}. These terms apply to the {SITE_NAME} Chrome extension and
-        to Pro licenses sold on this site by {COMPANY_NAME} (&quot;we&quot;). Installing the
-        extension or buying a license means you accept them.
+        to Pro licenses for it. {SITE_NAME} is made and operated by {COMPANY_NAME}, a self-employed
+        individual based in {COMPANY_COUNTRY} (&quot;we&quot;). Installing the extension or buying a
+        license means you accept them.
       </p>
 
       <h2>1. The software</h2>
@@ -61,10 +63,25 @@ export default function TermsPage() {
 
       <h2>4. Payments and refunds</h2>
       <p>
-        Purchases are processed by Paddle, which acts as merchant of record. Its terms and privacy
-        policy apply to the checkout. Refunds are available within 14 days of purchase. Email{' '}
+        Licenses are sold through Paddle, which acts as merchant of record: Paddle is the seller
+        shown on your receipt, takes the payment and handles tax. Its terms and privacy policy apply
+        to the checkout. The price for your country is shown before you pay; depending on where you
+        are, tax is included in that price or added at checkout.
+      </p>
+      <p>
+        Monthly and annual subscriptions renew automatically at the then-current price until you
+        cancel. You can cancel at any time from the <a href="/account">Manage your purchase</a>{' '}
+        page; Pro stays on until the end of the period you have paid for. If a renewal payment
+        fails, Pro stays on while Paddle retries the payment.
+      </p>
+      <p>
+        You can ask for a full refund within 14 days of your first payment on any plan, including
+        the lifetime license, and within 14 days of an annual renewal. Monthly renewals are not
+        refunded; cancel before the next renewal instead. Email{' '}
         <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a> with your order number and we will
-        issue the refund through Paddle. After a refund the license key stops working.
+        issue the refund through Paddle. Once a refund is approved, that purchase no longer unlocks
+        Pro and, if it was a subscription, the subscription is cancelled. None of this limits rights
+        you have under the consumer law of your country or under Paddle&apos;s terms.
       </p>
 
       <h2>5. Your data</h2>
@@ -112,7 +129,7 @@ export default function TermsPage() {
 
       <h2>Contact</h2>
       <p>
-        <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>
+        {COMPANY_NAME}, {COMPANY_COUNTRY}. <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>
       </p>
     </PageShell>
   );
