@@ -48,9 +48,9 @@ export default function SupportPage() {
 
       <h2>Finding and entering your license key</h2>
       <p>
-        After checkout, Paddle emails you a receipt and we email you the license key separately, to
-        the address you used at checkout. The key looks like a long string of letters, digits and
-        dashes.
+        After checkout, the thank-you page shows your license key. Paddle also emails you a receipt
+        and we email you the key separately, to the address you used at checkout. The key looks like
+        a long string of letters, digits and dashes.
       </p>
       <ol>
         <li>
@@ -59,7 +59,8 @@ export default function SupportPage() {
         </li>
         <li>Paste the key into the license field and click Save.</li>
         <li>
-          Reload the chat site. The panel no longer shows the {FREE_FOLDER_LIMIT}-folder limit.
+          The popup shows whether the key was accepted, and the panel switches to Pro. If it still
+          shows the {FREE_FOLDER_LIMIT}-folder limit, reload the chat site.
         </li>
       </ol>
       <p>
@@ -125,10 +126,19 @@ export default function SupportPage() {
 
       <h2>Refunds</h2>
       <p>
-        Within 14 days of purchase, email{' '}
+        Within 14 days of your first payment on any plan, or of an annual renewal, email{' '}
         <a href={mailto(`${SITE_NAME} refund`)}>{SUPPORT_EMAIL}</a> with the order number from your
-        Paddle receipt. The refund is issued through Paddle to the original payment method, and the
-        key is deactivated.
+        Paddle receipt. Monthly renewals are not refunded; cancel before the next one instead. The
+        refund is issued through Paddle to the original payment method. Once it is approved, that
+        purchase no longer unlocks Pro and, if it was a subscription, the subscription is cancelled.
+      </p>
+
+      <h2>Managing or cancelling a subscription</h2>
+      <p>
+        Open <a href="/account">Manage your purchase</a> and enter your license key. You are taken
+        to the billing portal run by Paddle, where you can change your payment method, cancel and
+        download invoices. After you cancel, Pro stays on until the end of the period you have paid
+        for.
       </p>
 
       <h2>Removing your data</h2>
