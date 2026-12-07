@@ -122,7 +122,7 @@ const faq: FaqItem[] = [
   },
   {
     q: 'Can I get a refund?',
-    a: 'Yes, within 14 days of purchase, through the payment provider. Email support with your order number.',
+    a: 'Yes, within 14 days of your first payment on any plan, or of an annual renewal. Email support with your order number and the refund is issued through the payment provider.',
   },
 ];
 
