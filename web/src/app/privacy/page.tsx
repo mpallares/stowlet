@@ -2,7 +2,13 @@
 // controller identity and the retention statements before publishing.
 import type { Metadata } from 'next';
 import { PageShell } from '@/components/PageShell';
-import { COMPANY_NAME, LEGAL_LAST_UPDATED, SITE_NAME, SUPPORT_EMAIL } from '@/config';
+import {
+  COMPANY_COUNTRY,
+  COMPANY_NAME,
+  LEGAL_LAST_UPDATED,
+  SITE_NAME,
+  SUPPORT_EMAIL,
+} from '@/config';
 
 export const metadata: Metadata = {
   title: 'Privacy policy',
@@ -16,12 +22,15 @@ export default function PrivacyPage() {
       <h1>Privacy policy</h1>
       <p>
         Last updated {LEGAL_LAST_UPDATED}. This policy covers the {SITE_NAME} Chrome extension and
-        this website, both operated by {COMPANY_NAME} (&quot;we&quot;).
+        this website, both operated by {COMPANY_NAME}, a self-employed individual based in{' '}
+        {COMPANY_COUNTRY} (&quot;we&quot;).
       </p>
       <p>
         The short version: the extension works inside your browser. It never sends your chats, their
-        titles or your folders to us or to anyone else. The only data that leaves your browser is a
-        license key, when you enter one.
+        titles or your folders to us or to anyone else. The only thing the extension sends us is
+        your license key, if you have one: when you enter it, and about once a day afterwards to
+        confirm it is still valid. If you buy a license, we also hold a small purchase record,
+        described below.
       </p>
 
       <h2>What the extension stores, and where</h2>
@@ -58,18 +67,21 @@ export default function PrivacyPage() {
       <h2>What the extension sends</h2>
       <h3>License validation</h3>
       <p>
-        When you enter a license key in the extension, the key is sent to our license service to
-        check that it is valid and which plan it belongs to. The request carries the key and nothing
-        else: no chat content, titles, folder names or browsing history. Payments themselves are
-        handled by our payment provider, Paddle, under its own privacy policy.
+        When you enter a license key in the extension, the key is sent to our license service on
+        this website to check that it is valid and which plan it belongs to. While a key is stored,
+        the extension repeats that check about once a day, so that a subscription that has ended
+        stops unlocking Pro. The request carries the key and nothing else: no chat content, titles,
+        folder names or browsing history. Like any web request, it reaches our hosting provider with
+        your IP address. Payments themselves are handled by our payment provider, Paddle, under its
+        own privacy policy.
       </p>
       <h3>Configuration file</h3>
       <p>
         On startup, and at most every six hours, the extension downloads a small static JSON file
         from this website. It lists which chat apps are currently supported and may contain a short
-        notice to show in the panel. This is an ordinary HTTP request to our static host, which may
-        log your IP address and user agent in standard server logs. The file is configuration only,
-        never code.
+        notice to show in the panel. This is an ordinary web request to our hosting provider, which
+        may log your IP address and user agent in standard server logs. The file is configuration
+        only, never code.
       </p>
       <h3>Requests to the chat apps themselves</h3>
       <p>
@@ -119,15 +131,58 @@ export default function PrivacyPage() {
         you trigger.
       </p>
 
-      <h2>No sale, no sharing</h2>
+      <h2>What we hold about you</h2>
       <p>
-        We do not sell, rent, share or otherwise disclose any personal data, because we do not hold
-        any beyond your license record and what Paddle processes for payment. The license record is
-        the key, the email address you bought with, and the state of your purchase (which plan,
-        whether a subscription is active, and the Paddle identifiers that link them). We receive it
-        from Paddle when you buy, keep it in our database, and use the email address once, to send
-        you the key through our email provider. We never see your card details. We have no access to
-        your conversations.
+        If you never buy a license and never email us, we hold nothing about you. We have no access
+        to your conversations in any case.
+      </p>
+      <ul>
+        <li>
+          <strong>A license record, if you buy.</strong> It is the license key, the email address
+          you bought with, and the state of your purchase: which plan, whether a subscription is
+          active, cancelled or refunded, and the Paddle identifiers that link them. We receive it
+          from Paddle when you buy and keep it in our database. We use the email address once, to
+          send you the key. We never see your card details.
+        </li>
+        <li>
+          <strong>Your messages, if you email us.</strong> We receive your email address and
+          whatever you write, and use them to answer you.
+        </li>
+      </ul>
+      <p>
+        We keep a license record until you ask us to delete it, because a license has to keep
+        working. Paddle keeps its own payment and tax records under its own obligations.
+      </p>
+
+      <h2>Who else handles this data</h2>
+      <p>
+        We do not sell personal data and do not share it for advertising. We use the following
+        providers to run the service, and each receives only what its job needs:
+      </p>
+      <ul>
+        <li>
+          <strong>Paddle</strong> sells the license as merchant of record and holds your payment
+          details and purchase history under its own privacy policy.
+        </li>
+        <li>
+          <strong>Resend</strong> delivers the email containing your license key, so it receives
+          your email address and that message.
+        </li>
+        <li>
+          <strong>Neon</strong> hosts the database holding license records, in the United States.
+        </li>
+        <li>
+          <strong>Vercel</strong> hosts this website and the license service, and keeps the access
+          logs mentioned below.
+        </li>
+        <li>
+          <strong>Google</strong> (Google Workspace) hosts our support mailbox, so it holds the
+          emails you send us and our replies.
+        </li>
+      </ul>
+      <p>
+        Some of these providers process data outside the European Economic Area, including in the
+        United States.
       </p>
 
       <h2>This website</h2>
@@ -160,12 +215,16 @@ export default function PrivacyPage() {
         If you are in the European Economic Area, the United Kingdom or another jurisdiction with
         similar law, you have the right to access, correct, export and erase personal data we hold
         about you, to restrict or object to its processing, and to complain to your supervisory
-        authority. In practice the only such data is your purchase and license record. Write to{' '}
-        <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a> and we will respond within 30 days.
+        authority. In practice the only such data is your license record and any email you have sent
+        us. Write to <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a> and we will respond
+        within 30 days.
       </p>
       <p>
-        The legal basis for processing the license key is performance of the contract you entered
-        when buying a license. The controller is {COMPANY_NAME}; contact details are above.
+        The legal basis for processing the license key and the license record is performance of the
+        contract you entered when buying a license. For answering your emails and for the access
+        logs our host keeps, it is our legitimate interest in supporting customers and keeping the
+        service secure. The controller is {COMPANY_NAME}, based in {COMPANY_COUNTRY}; contact
+        details are below.
       </p>
 
       <h2>Children</h2>
@@ -190,7 +249,7 @@ export default function PrivacyPage() {
 
       <h2>Contact</h2>
       <p>
-        <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>
+        {COMPANY_NAME}, {COMPANY_COUNTRY}. <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>
       </p>
     </PageShell>
   );
