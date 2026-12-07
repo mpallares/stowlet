@@ -59,10 +59,15 @@ export const TEAMS_MIN_SEATS = 3;
 /** Where support, privacy and refund requests go. */
 export const SUPPORT_EMAIL = 'hello@stowlet.app';
 
-/** Shown on legal pages. */
-export const COMPANY_NAME = 'Stowlet'; // TODO: legal entity name
-export const GOVERNING_LAW = 'REPLACE_JURISDICTION'; // TODO: e.g. "Spain" or "the State of Delaware, USA"
-export const LEGAL_LAST_UPDATED = '2026-11-24';
+/**
+ * Shown on legal pages. The seller is a self-employed individual, not a company.
+ * COMPANY_COUNTRY and GOVERNING_LAW follow where she is established: revisit both, with legal
+ * advice, when that changes (a move outside the EU is planned for early 2027).
+ */
+export const COMPANY_NAME = 'Maria Pallares';
+export const COMPANY_COUNTRY = 'Portugal';
+export const GOVERNING_LAW = 'Portugal';
+export const LEGAL_LAST_UPDATED = '2026-12-07';
 
 export const FREE_FOLDER_LIMIT = 5;
 
