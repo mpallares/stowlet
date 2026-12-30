@@ -296,13 +296,29 @@ async function ensureLoggedIn(page) {
   throw new Error('Gave up waiting for login after 15 minutes.');
 }
 
-async function resetLocalState(newPage) {
+/**
+ * Empties Stowlet's database so every run starts from the same state. The database lives in
+ * the extension's own storage, so it is deleted from the extension's background worker. The
+ * worker is then stopped, which drops the copy of the search index it holds in memory; Chrome
+ * starts a fresh one on the next page load. (Not `chrome.runtime.reload()`: a browser that
+ * loaded the extension from the command line does not bring it back.)
+ */
+async function resetLocalState(context, newPage) {
+  // A page on the site wakes the worker up.
   const page = await newPage();
   await page.goto(url, { waitUntil: 'domcontentloaded' });
   await page.getByTestId('panel-toggle').or(page.getByTestId('panel')).first().waitFor({
     timeout: 30_000,
   });
-  await page.evaluate(
+  let worker = null;
+  for (const candidate of context.serviceWorkers()) {
+    const name = await candidate
+      .evaluate(() => globalThis.chrome.runtime.getManifest().name)
+      .catch(() => null);
+    if (name === 'Stowlet') worker = candidate;
+  }
+  if (!worker) throw new Error('Could not find the Stowlet background worker to reset its data.');
+  await worker.evaluate(
     () =>
       new Promise((resolve) => {
         const req = indexedDB.deleteDatabase('stowlet');
@@ -310,6 +326,15 @@ async function resetLocalState(newPage) {
         setTimeout(resolve, 3000);
       }),
   );
+  const cdp = await context.newCDPSession(page);
+  const { targetInfos } = await cdp.send('Target.getTargets');
+  for (const target of targetInfos) {
+    if (target.type === 'service_worker' && target.url === worker.url()) {
+      await cdp.send('Target.closeTarget', { targetId: target.targetId });
+    }
+  }
+  await cdp.detach().catch(() => undefined);
+  await sleep(500);
   await page.close();
 }
 
@@ -674,7 +699,7 @@ async function main() {
       return;
     }
 
-    await resetLocalState(newPage);
+    await resetLocalState(context, newPage);
 
     const page = await newPage();
     let frameList;
