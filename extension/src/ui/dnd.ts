@@ -55,3 +55,14 @@ export function useDropTarget(): {
     },
   };
 }
+
+const DROP_TRANSITION = 'transition-[background-color,box-shadow] duration-100';
+
+/** How a drop target looks: outlined while a chat is being dragged, filled while it is over. */
+export function dropTargetClass(dragging: boolean, over: boolean): string {
+  if (over) return `${DROP_TRANSITION} bg-(--g-accent-soft) ring-2 ring-(--g-accent) ring-inset`;
+  if (dragging) {
+    return `${DROP_TRANSITION} outline-1 outline-dashed outline-(--g-accent) -outline-offset-1`;
+  }
+  return DROP_TRANSITION;
+}

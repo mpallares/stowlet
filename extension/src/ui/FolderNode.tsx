@@ -4,7 +4,7 @@ import { childrenOf, descendantIds } from '@/store/stowletStore';
 import { useStowlet } from '@/store/context';
 import { can } from '@/entitlements';
 import { ColorPicker } from './ColorPicker';
-import { readDragKey, useDropTarget } from './dnd';
+import { dropTargetClass, readDragKey, useDropTarget } from './dnd';
 import { IconChevron, IconDownload, IconFolder, IconMore } from './icons';
 import { InlineInput } from './InlineInput';
 import { Menu, MenuItem, MenuLabel, MenuSeparator, ProBadge } from './Menu';
@@ -44,11 +44,9 @@ export function FolderNode({ folder, depth }: Props) {
     <li data-testid={`folder-${folder.id}`} data-folder-name={folder.name}>
       <div
         data-drop-target={dragging ? (dragOver ? 'over' : 'ready') : undefined}
-        className={`group flex items-center gap-1 rounded-md px-1.5 py-1.5 text-[13px] transition-[background-color,box-shadow] duration-100 ${
+        className={`group flex items-center gap-1 rounded-md px-1.5 py-1.5 text-[13px] ${
           selected ? 'bg-(--g-bg-selected)' : 'hover:bg-(--g-bg-hover)'
-        } ${dragging && !dragOver ? 'outline-1 outline-dashed outline-(--g-accent) -outline-offset-1' : ''} ${
-          dragOver ? 'bg-(--g-accent-soft) ring-2 ring-(--g-accent) ring-inset' : ''
-        }`}
+        } ${dropTargetClass(dragging !== null, dragOver)}`}
         style={{ paddingLeft: 4 + depth * 12 }}
         {...dropHandlers}
         onDrop={(e) => {

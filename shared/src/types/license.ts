@@ -32,7 +32,3 @@ export const LICENSE_VALIDATE_URL = 'https://stowlet.app/api/license/validate';
 export const LICENSE_ACCOUNT_URL = 'https://stowlet.app/account';
 
 export const FREE_FOLDER_LIMIT = 5;
-
-export function folderLimit(tier: LicenseTier): number {
-  return tier === 'pro' ? Number.POSITIVE_INFINITY : FREE_FOLDER_LIMIT;
-}

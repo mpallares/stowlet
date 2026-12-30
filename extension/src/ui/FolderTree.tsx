@@ -1,8 +1,8 @@
 import { useState } from 'react';
-import { folderLimit } from '@stowlet/shared';
 import { childrenOf } from '@/store/stowletStore';
 import { useStowlet } from '@/store/context';
-import { readDragKey, useDropTarget } from './dnd';
+import { limits } from '@/entitlements';
+import { dropTargetClass, readDragKey, useDropTarget } from './dnd';
 import { FolderNode } from './FolderNode';
 import { IconPin, IconPlus } from './icons';
 import { InlineInput } from './InlineInput';
@@ -26,64 +26,34 @@ export function FolderTree() {
   const pinnedCount = conversations.filter((c) => c.pinned === 1).length;
   const unfiledCount =
     conversations.length - items.filter((i) => conversations.some((c) => c.id === i.id)).length;
-  const limit = folderLimit(tier);
+  const limit = limits(tier).folders;
   const limitLabel = Number.isFinite(limit) ? `${folders.length}/${limit}` : `${folders.length}`;
-
-  const navButton = (
-    active: boolean,
-    label: string,
-    count: number,
-    onClick: () => void,
-    testId: string,
-    extra?: React.HTMLAttributes<HTMLButtonElement>,
-  ) => (
-    <button
-      type="button"
-      data-testid={testId}
-      onClick={onClick}
-      className={`flex w-full items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[13px] ${
-        active ? 'bg-(--g-bg-selected)' : 'hover:bg-(--g-bg-hover)'
-      }`}
-      {...extra}
-    >
-      <span className="flex-1 text-left">{label}</span>
-      <span className="text-[11px] text-(--g-fg-muted)">{count}</span>
-    </button>
-  );
 
   return (
     <nav aria-label="Folders" className="flex flex-col gap-0.5" data-testid="folder-tree">
-      {navButton(
-        view.kind === 'all',
-        'All chats',
-        conversations.length,
-        () => setView({ kind: 'all' }),
-        'view-all',
-      )}
-      <button
-        type="button"
-        data-testid="view-pinned"
+      <NavButton
+        testId="view-all"
+        label="All chats"
+        count={conversations.length}
+        active={view.kind === 'all'}
+        onClick={() => setView({ kind: 'all' })}
+      />
+      <NavButton
+        testId="view-pinned"
+        label="Pinned"
+        icon={<IconPin filled />}
+        count={pinnedCount}
+        active={view.kind === 'pinned'}
         onClick={() => setView({ kind: 'pinned' })}
-        className={`flex w-full items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[13px] ${
-          view.kind === 'pinned' ? 'bg-(--g-bg-selected)' : 'hover:bg-(--g-bg-hover)'
-        }`}
-      >
-        <IconPin filled />
-        <span className="flex-1 text-left">Pinned</span>
-        <span className="text-[11px] text-(--g-fg-muted)">{pinnedCount}</span>
-      </button>
-      {navButton(
-        view.kind === 'unfiled',
-        'Unfiled',
-        unfiledCount,
-        () => setView({ kind: 'unfiled' }),
-        'view-unfiled',
-        {
-          className: `flex w-full items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[13px] transition-[background-color,box-shadow] duration-100 ${
-            view.kind === 'unfiled' ? 'bg-(--g-bg-selected)' : 'hover:bg-(--g-bg-hover)'
-          } ${dragging && !unfiledOver ? 'outline-1 outline-dashed outline-(--g-accent) -outline-offset-1' : ''} ${
-            unfiledOver ? 'bg-(--g-accent-soft) ring-2 ring-(--g-accent) ring-inset' : ''
-          }`,
+      />
+      <NavButton
+        testId="view-unfiled"
+        label="Unfiled"
+        count={unfiledCount}
+        active={view.kind === 'unfiled'}
+        onClick={() => setView({ kind: 'unfiled' })}
+        className={dropTargetClass(dragging !== null, unfiledOver)}
+        dropProps={{
           ...unfiledHandlers,
           onDrop: (e) => {
             e.preventDefault();
@@ -91,8 +61,8 @@ export function FolderTree() {
             const key = readDragKey(e);
             if (key) void moveToFolder(key, null);
           },
-        },
-      )}
+        }}
+      />
 
       <div className="mt-2 flex items-center justify-between px-2 text-[11px] font-semibold tracking-wide text-(--g-fg-muted) uppercase">
         <span>Folders</span>
@@ -149,5 +119,43 @@ export function FolderTree() {
         </>
       )}
     </nav>
+  );
+}
+
+/** One of the fixed views above the folder list. */
+function NavButton({
+  testId,
+  label,
+  icon,
+  count,
+  active,
+  onClick,
+  className = '',
+  dropProps,
+}: {
+  testId: string;
+  label: string;
+  icon?: React.ReactNode;
+  count: number;
+  active: boolean;
+  onClick: () => void;
+  className?: string;
+  /** Drag handlers, for a view chats can be dropped on. */
+  dropProps?: React.DOMAttributes<HTMLButtonElement>;
+}) {
+  return (
+    <button
+      type="button"
+      data-testid={testId}
+      onClick={onClick}
+      className={`flex w-full items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[13px] ${
+        active ? 'bg-(--g-bg-selected)' : 'hover:bg-(--g-bg-hover)'
+      } ${className}`}
+      {...dropProps}
+    >
+      {icon}
+      <span className="flex-1 text-left">{label}</span>
+      <span className="text-[11px] text-(--g-fg-muted)">{count}</span>
+    </button>
   );
 }
