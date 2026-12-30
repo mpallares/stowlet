@@ -103,6 +103,12 @@ the actual file download with an anchor element, so no `downloads` permission.
   unlimited folders + sub-folders, full-text content search, tags/notes, bulk export
   (Markdown + JSON). Content is indexed for everyone; Free only sees title matches
   plus a count of hidden content matches.
+- Folders and tags are shared between sites. A folder or tag view lists what it holds from every
+  site: this site's chats first, then the others (`elsewhere` in the snapshot) with the site's
+  name, opening on that site in a new tab. All chats, Pinned, Unfiled and search stay this
+  site's. A chat from another site can be moved, tagged and noted from here, but not pinned or
+  exported, which need that site's page. The link comes from `conversationUrlFor` in the
+  adapter registry, never from a URL written in the UI.
 - A conversation lives in at most one folder (move semantics). Tags are many-to-many
   through `conversations_meta.tagIds`; the note is `conversations_meta.note` (personal
   text, never logged). Both survive re-sync and are written into exports.

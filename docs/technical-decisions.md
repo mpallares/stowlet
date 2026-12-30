@@ -406,3 +406,62 @@ audit and belong to the consent session, which changes the same paragraphs again
 
 The check reported that Gemini and Grok were marked only by a dashed outline. That was wrong: they
 already carried the word "soon". The list had been read with some lines filtered out.
+
+## 14. Folders and tags are shared between sites (decided 2026-12-30)
+
+**How it came up.** Testing by hand, Maria created a folder on Claude and found it on ChatGPT too,
+which made no sense to her. It was a consequence of the database move (section 9.1) that Claude
+had listed as a benefit without putting it to her as a product decision. At that point it was also
+only half built: the folder appeared on the other site, but its chats did not.
+
+**The options.**
+
+| Option                                 | What the user sees                                                                                 | Verdict                                                                                |
+| -------------------------------------- | -------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| A. Shared folders that show everything | A folder lists its chats from every site; the ones from another site carry its name and open there | Chosen                                                                                 |
+| B. Separate folders per site           | A folder made on Claude exists only on Claude                                                      | Simpler and what she first expected, but gives up what the database move made possible |
+| C. Leave it                            | Shared folders with the other site's chats hidden                                                  | Not a real option; it keeps the confusion                                              |
+
+**Why A.** Maria asked which was the better product and chose A on these grounds:
+
+- People who use two assistants work on the same things in both. "Client X" is the unit they think
+  in, not "my ChatGPT things" and "my Claude things".
+- It is the reason to install one extension for both sites. With separate folders Stowlet is two
+  identical tools side by side; with shared ones it is one filing cabinet across assistants,
+  which neither chat site will build.
+- It gets stronger with every site added. Per-site folders would mean four trees to keep with
+  Gemini and Grok.
+- The roadmap assumes it: clips, saved prompts and using a chat from one assistant in another all
+  treat the user's material as one library.
+- "Unlimited folders across all your assistants" is a clearer Pro offer than limits per site.
+
+**What it costs.** People on one assistant see no difference. Someone who wants the two kept apart
+has to name folders that way. The free limit stays 5 folders in total, which is tighter for people
+on both sites than 5 per site would be.
+
+**How it behaves.**
+
+| Part of the panel                   | Behaviour                                                               | Why                                                                                                                    |
+| ----------------------------------- | ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| A folder or tag view                | Lists everything it holds: this site's chats first, then the others     | The number on the folder and the list under it now agree.                                                              |
+| A chat from another site            | Shows the site's name with an arrow and opens on that site in a new tab | It is always clear where a click leads, and the current chat is not navigated away from.                               |
+| The label                           | Only on chats from another site                                         | Someone on one site never sees it.                                                                                     |
+| Actions on a chat from another site | Move to a folder, tag and note work. Pin and export are not offered.    | Export has to fetch the chat with that site's session, and the Pinned view is per site.                                |
+| All chats, Pinned, Unfiled, search  | This site's only                                                        | They describe this site's history. Search across sites belongs with the search work in step 4.                         |
+| Folder and tag counts               | One number, counting every site                                         | The "+N elsewhere" wording from the text check (section 13) existed only because the chats were hidden; it is removed. |
+
+**How it is built.** The snapshot the panel reads now includes `elsewhere`: conversations of the
+other sites that are in a folder or carry a tag (`listKeptElsewhere` in `db/conversations.ts`). It
+is small, because it only holds what the user filed. The link to another site comes from
+`conversationUrlFor` in the adapter registry, so no site URL is written in the UI, and the site
+names are one table in `shared` used by the panel and the exports. Moving a chat reads the site
+from the chat's own key instead of assuming the current site. No schema change was needed.
+
+**Verified by.** A unit test for which chats count as kept elsewhere, seen from each site and
+after one is deleted on its own site. An end-to-end test that files a chat from another site and
+checks the count, the list, the label, the link and its new tab, the missing pin and export, and
+taking it out of the folder.
+
+**Still to follow.** The landing page's Folders text now says folders are the same on both sites.
+The store listing should lead with it. The three feature stills were not re-captured; they show
+one site and remain accurate.
