@@ -1,13 +1,10 @@
 import type { Conversation, ConversationSummary, Message, MessageRole } from '@stowlet/shared';
+import { isRecord } from '../common';
 
 /**
  * Pure parsers for ChatGPT API payloads. They accept `unknown` and return null
  * when the shape is not what we expect, so callers can report "needs update".
  */
-
-function isRecord(v: unknown): v is Record<string, unknown> {
-  return typeof v === 'object' && v !== null;
-}
 
 function secondsToMs(v: unknown): number {
   if (typeof v === 'number' && Number.isFinite(v)) return Math.round(v * 1000);

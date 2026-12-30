@@ -2,9 +2,8 @@
  * EVERY claude.ai selector, endpoint and URL pattern lives here and nowhere
  * else. When Claude changes, this is the file to update.
  *
- * STATUS: needs fixtures. The endpoint shapes below are from previously
- * observed responses. Capture current ones with `scripts/capture-claude-fixtures.js`
- * and drop them into `test/fixtures/claude/` to confirm.
+ * The endpoint shapes below were confirmed against live responses captured on 2026-10-16.
+ * Refresh them with `scripts/capture-claude-fixtures.js` (see `test/fixtures/claude/README.md`).
  */
 export const claudeConfig = {
   id: 'claude',

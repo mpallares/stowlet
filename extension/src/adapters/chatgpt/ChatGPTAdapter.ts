@@ -8,11 +8,16 @@ import {
   type ConversationSummary,
   type VendorAdapter,
 } from '@stowlet/shared';
-import { errorKind, log } from '@/lib/log';
+import { log } from '@/lib/log';
+import {
+  conversationIdIn,
+  getJson,
+  sidebarConversations,
+  watchUrl,
+  type JsonResponse,
+} from '../common';
 import { chatgptConfig as cfg } from './config';
 import { parseAccessToken, parseConversation, parseConversationsPage } from './parse';
-
-type FetchJson = { ok: true; status: number; body: unknown } | { ok: false; status: number };
 
 /**
  * ChatGPT adapter. Reads the web app's own backend from the content script
@@ -39,8 +44,7 @@ export class ChatGPTAdapter implements VendorAdapter {
   }
 
   getCurrentConversationId(): string | null {
-    const match = cfg.conversationPath.exec(this.win.location.pathname);
-    return match?.[1] ?? null;
+    return conversationIdIn(cfg.conversationPath, this.win.location.pathname);
   }
 
   conversationUrl(id: string): string {
@@ -55,20 +59,7 @@ export class ChatGPTAdapter implements VendorAdapter {
   }
 
   observeNavigation(cb: (url: string) => void): () => void {
-    let last = this.win.location.href;
-    const check = (): void => {
-      const now = this.win.location.href;
-      if (now !== last) {
-        last = now;
-        cb(now);
-      }
-    };
-    const timer = this.win.setInterval(check, cfg.navigationPollMs);
-    this.win.addEventListener('popstate', check);
-    return () => {
-      this.win.clearInterval(timer);
-      this.win.removeEventListener('popstate', check);
-    };
+    return watchUrl(this.win, cfg.navigationPollMs, cb);
   }
 
   async listConversations(): Promise<AdapterResult<ConversationList>> {
@@ -110,19 +101,11 @@ export class ChatGPTAdapter implements VendorAdapter {
   }
 
   private listViaDom(): ConversationSummary[] {
-    const links = this.win.document.querySelectorAll<HTMLAnchorElement>(
+    return sidebarConversations(
+      this.win,
       cfg.selectors.sidebarConversationLinks,
+      cfg.conversationPath,
     );
-    const out: ConversationSummary[] = [];
-    const seen = new Set<string>();
-    for (const a of links) {
-      const match = cfg.conversationPath.exec(a.getAttribute('href') ?? '');
-      const id = match?.[1];
-      if (!id || seen.has(id)) continue;
-      seen.add(id);
-      out.push({ id, title: a.textContent?.trim() || 'Untitled', createdAt: 0, updatedAt: 0 });
-    }
-    return out;
   }
 
   private async getToken(): Promise<AdapterResult<string>> {
@@ -150,22 +133,13 @@ export class ChatGPTAdapter implements VendorAdapter {
     return adapterErr('needs-update', `ChatGPT API responded with ${res.status}`);
   }
 
-  private async json(path: string, bearer?: string): Promise<FetchJson> {
-    try {
-      const headers: Record<string, string> = { accept: 'application/json' };
-      if (bearer) headers['authorization'] = `Bearer ${bearer}`;
-      const response = await this.fetchImpl(`${cfg.origin}${path}`, {
-        method: 'GET',
-        credentials: 'include',
-        headers,
-        signal: AbortSignal.timeout(cfg.requestTimeoutMs),
-      });
-      if (!response.ok) return { ok: false, status: response.status };
-      const body: unknown = await response.json();
-      return { ok: true, status: response.status, body };
-    } catch (e) {
-      log.warn('chatgpt', 'request-failed', { kind: errorKind(e) });
-      return { ok: false, status: 0 };
-    }
+  private json(path: string, bearer?: string): Promise<JsonResponse> {
+    const headers: Record<string, string> = { accept: 'application/json' };
+    if (bearer) headers['authorization'] = `Bearer ${bearer}`;
+    return getJson(this.fetchImpl, `${cfg.origin}${path}`, {
+      headers,
+      timeoutMs: cfg.requestTimeoutMs,
+      logScope: cfg.id,
+    });
   }
 }

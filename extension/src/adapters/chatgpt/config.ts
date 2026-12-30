@@ -2,9 +2,8 @@
  * EVERY chatgpt.com selector, endpoint and URL pattern lives here and nowhere
  * else. When ChatGPT changes, this is the file to update.
  *
- * STATUS: needs fixtures. The endpoint shapes below are from previously
- * observed responses. Capture current ones with `scripts/capture-chatgpt-fixtures.js`
- * and drop them into `test/fixtures/chatgpt/` to confirm.
+ * The endpoint shapes below were confirmed against live responses captured on 2026-10-16.
+ * Refresh them with `scripts/capture-chatgpt-fixtures.js` (see `test/fixtures/chatgpt/README.md`).
  */
 export const chatgptConfig = {
   id: 'chatgpt',
