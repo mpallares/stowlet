@@ -1,4 +1,4 @@
-import type { ConversationSummary } from '@stowlet/shared';
+import type { ColorScheme, ConversationSummary } from '@stowlet/shared';
 import { errorKind, log } from '@/lib/log';
 
 /**
@@ -77,4 +77,37 @@ export function sidebarConversations(
     out.push({ id, title: a.textContent?.trim() || 'Untitled', createdAt: 0, updatedAt: 0 });
   }
   return out;
+}
+
+/**
+ * Light or dark, judged from what the page actually paints. This is the fallback when a site
+ * does not say which theme it is in, and it keeps working when a site changes how it says so.
+ */
+export function pageColorScheme(win: Window): ColorScheme {
+  const doc = win.document;
+  for (const el of [doc.body, doc.documentElement]) {
+    const rgba = el ? toRgba(doc, win.getComputedStyle(el).backgroundColor) : null;
+    if (!rgba || rgba[3] < 128) continue;
+    // Perceived brightness, 0 to 255.
+    const brightness = 0.2126 * rgba[0] + 0.7152 * rgba[1] + 0.0722 * rgba[2];
+    return brightness < 128 ? 'dark' : 'light';
+  }
+  // No background of its own: the browser paints white, unless the page opted into dark
+  // rendering and the OS is in dark mode.
+  const optsIntoDark = win.getComputedStyle(doc.documentElement).colorScheme.includes('dark');
+  return optsIntoDark && win.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+}
+
+/** Any CSS colour as red, green, blue, alpha (0 to 255). Painting it is the one way to read every notation. */
+function toRgba(doc: Document, color: string): [number, number, number, number] | null {
+  const canvas = doc.createElement('canvas');
+  canvas.width = 1;
+  canvas.height = 1;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  if (!ctx) return null;
+  ctx.clearRect(0, 0, 1, 1);
+  ctx.fillStyle = color;
+  ctx.fillRect(0, 0, 1, 1);
+  const [r = 0, g = 0, b = 0, a = 0] = ctx.getImageData(0, 0, 1, 1).data;
+  return [r, g, b, a];
 }

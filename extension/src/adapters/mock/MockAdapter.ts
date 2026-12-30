@@ -7,6 +7,7 @@ import {
   type ConversationList,
   type VendorAdapter,
 } from '@stowlet/shared';
+import { pageColorScheme } from '../common';
 import fixtures from '../../../test/fixtures/mock-conversations.json';
 
 interface MockFixtures {
@@ -62,7 +63,7 @@ export class MockAdapter implements VendorAdapter {
   }
 
   getColorScheme(): ColorScheme | null {
-    return null;
+    return this.win ? pageColorScheme(this.win) : null;
   }
 
   observeNavigation(cb: (url: string) => void): () => void {

@@ -12,6 +12,7 @@ import { log } from '@/lib/log';
 import {
   conversationIdIn,
   getJson,
+  pageColorScheme,
   sidebarConversations,
   watchUrl,
   type JsonResponse,
@@ -55,7 +56,7 @@ export class ChatGPTAdapter implements VendorAdapter {
     const cls = this.win.document.documentElement.classList;
     if (cls.contains(cfg.selectors.darkThemeClass)) return 'dark';
     if (cls.contains(cfg.selectors.lightThemeClass)) return 'light';
-    return null;
+    return pageColorScheme(this.win);
   }
 
   observeNavigation(cb: (url: string) => void): () => void {

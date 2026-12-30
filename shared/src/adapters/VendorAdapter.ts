@@ -62,6 +62,9 @@ export interface VendorAdapter {
   /** Absolute URL that opens a conversation in the vendor's app. */
   conversationUrl(id: string): string;
 
-  /** The theme the vendor app has explicitly chosen, or null to follow the OS. */
+  /**
+   * The theme the page is showing: what the site says, else what its background looks like.
+   * Null only when neither can be told, and then the panel follows the OS.
+   */
   getColorScheme(): ColorScheme | null;
 }

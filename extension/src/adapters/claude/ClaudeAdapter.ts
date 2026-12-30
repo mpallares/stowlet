@@ -12,6 +12,7 @@ import { log } from '@/lib/log';
 import {
   conversationIdIn,
   getJson,
+  pageColorScheme,
   sidebarConversations,
   watchUrl,
   type JsonResponse,
@@ -53,7 +54,7 @@ export class ClaudeAdapter implements VendorAdapter {
 
   getColorScheme(): ColorScheme | null {
     const mode = this.win.document.documentElement.getAttribute(cfg.selectors.themeAttribute);
-    return mode === 'dark' || mode === 'light' ? mode : null;
+    return mode === 'dark' || mode === 'light' ? mode : pageColorScheme(this.win);
   }
 
   observeNavigation(cb: (url: string) => void): () => void {

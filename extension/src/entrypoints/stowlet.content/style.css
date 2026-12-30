@@ -2,9 +2,12 @@
 @source "../../";
 
 /*
- * Theme tokens. The panel lives in a Shadow DOM, so `:host` is the root.
- * Colours follow the page's colour scheme; ChatGPT toggles both light and dark.
+ * Theme tokens. The panel lives in a Shadow DOM, so `:host` is the root. The content script
+ * sets `data-theme` on the host to the page's theme (see `syncTheme`), so this is the only
+ * switch: light is the default, dark is the override. Tailwind's `dark:` follows it too.
  */
+@custom-variant dark (:host([data-theme='dark']) &);
+
 :host {
   --g-bg: #ffffff;
   --g-bg-elevated: #ffffff;
@@ -16,7 +19,19 @@
   --g-accent: #c2410c;
   --g-accent-soft: #ffedd5;
   --g-panel-width: 360px;
-  color-scheme: light dark;
+  color-scheme: light;
+}
+:host([data-theme='dark']) {
+  --g-bg: #171717;
+  --g-bg-elevated: #212121;
+  --g-bg-hover: #2a2a2a;
+  --g-bg-selected: #3d2214;
+  --g-fg: #ececec;
+  --g-fg-muted: #9ca3af;
+  --g-border: #333333;
+  --g-accent: #f97316;
+  --g-accent-soft: #3d2214;
+  color-scheme: dark;
 }
 
 /*
@@ -35,44 +50,6 @@
   line-height: 1.45;
   color: var(--g-fg);
   -webkit-font-smoothing: antialiased;
-}
-
-@media (prefers-color-scheme: dark) {
-  :host {
-    --g-bg: #171717;
-    --g-bg-elevated: #212121;
-    --g-bg-hover: #2a2a2a;
-    --g-bg-selected: #3d2214;
-    --g-fg: #ececec;
-    --g-fg-muted: #9ca3af;
-    --g-border: #333333;
-    --g-accent: #f97316;
-    --g-accent-soft: #3d2214;
-  }
-}
-
-/* ChatGPT sets html.dark / html.light instead of relying on the OS. Mirror it. */
-:host([data-theme='dark']) {
-  --g-bg: #171717;
-  --g-bg-elevated: #212121;
-  --g-bg-hover: #2a2a2a;
-  --g-bg-selected: #3d2214;
-  --g-fg: #ececec;
-  --g-fg-muted: #9ca3af;
-  --g-border: #333333;
-  --g-accent: #f97316;
-  --g-accent-soft: #3d2214;
-}
-:host([data-theme='light']) {
-  --g-bg: #ffffff;
-  --g-bg-elevated: #ffffff;
-  --g-bg-hover: #f1f3f5;
-  --g-bg-selected: #fdeee4;
-  --g-fg: #1f2328;
-  --g-fg-muted: #6b7280;
-  --g-border: #e5e7eb;
-  --g-accent: #c2410c;
-  --g-accent-soft: #ffedd5;
 }
 
 /* We render our own clear button. */

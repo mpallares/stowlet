@@ -95,12 +95,27 @@ export default defineContentScript({
     });
     ui.mount();
 
-    const themeObserver = new MutationObserver(() => syncTheme(ui.shadowHost, adapter));
-    themeObserver.observe(document.documentElement, {
-      attributes: true,
-      attributeFilter: ['class', 'style'],
+    // Follow the page's theme. Sites switch it by changing attributes on <html> or <body>,
+    // or simply by following the OS, and some fade the colours in, hence the second look.
+    let themeTimer: ReturnType<typeof setTimeout> | undefined;
+    const followTheme = (): void => {
+      syncTheme(ui.shadowHost, adapter);
+      clearTimeout(themeTimer);
+      themeTimer = setTimeout(() => syncTheme(ui.shadowHost, adapter), 500);
+    };
+    const themeObserver = new MutationObserver(followTheme);
+    themeObserver.observe(document.documentElement, { attributes: true });
+    themeObserver.observe(document.body, { attributes: true });
+    const osTheme = window.matchMedia(OS_DARK);
+    osTheme.addEventListener('change', followTheme);
+    // A safety net for a switch that changes no attribute: look again on return to the tab.
+    document.addEventListener('visibilitychange', followTheme);
+    ctx.onInvalidated(() => {
+      themeObserver.disconnect();
+      osTheme.removeEventListener('change', followTheme);
+      document.removeEventListener('visibilitychange', followTheme);
+      clearTimeout(themeTimer);
     });
-    ctx.onInvalidated(() => themeObserver.disconnect());
 
     await store.getState().init();
 
@@ -122,9 +137,13 @@ export default defineContentScript({
   },
 });
 
-/** Mirrors the vendor app's explicit theme onto the shadow host; the adapter knows how to read it. */
+const OS_DARK = '(prefers-color-scheme: dark)';
+
+/**
+ * Gives the panel the page's theme: what the adapter can tell, else the OS setting. The
+ * attribute is always set, so the stylesheet has one switch and never guesses by itself.
+ */
 function syncTheme(host: HTMLElement, adapter: VendorAdapter): void {
-  const theme = adapter.getColorScheme();
-  if (theme) host.setAttribute('data-theme', theme);
-  else host.removeAttribute('data-theme');
+  const theme = adapter.getColorScheme() ?? (window.matchMedia(OS_DARK).matches ? 'dark' : 'light');
+  if (host.getAttribute('data-theme') !== theme) host.setAttribute('data-theme', theme);
 }

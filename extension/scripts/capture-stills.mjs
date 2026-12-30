@@ -51,6 +51,12 @@ try {
   });
   const page = await ctx.newPage();
   await page.goto(`http://127.0.0.1:${PORT}/`);
+  // The panel takes its theme from the page, and the site these stills go on is dark.
+  await page.evaluate(() => {
+    document.body.style.background = '#0a0a0a';
+    document.body.style.color = '#fafafa';
+  });
+  await page.locator('stowlet-panel[data-theme="dark"]').waitFor({ state: 'attached' });
   await page.waitForFunction(
     () =>
       document

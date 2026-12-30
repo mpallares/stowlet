@@ -284,3 +284,29 @@ test('after the extension is updated, an open tab asks for a reload', async ({ c
   await page.getByTestId('reload-page').click();
   await reloaded;
 });
+
+test("the panel follows the page's theme, not the computer's", async ({ context }) => {
+  const page = await context.newPage();
+  // The computer is in dark mode, the page is light.
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.goto('/');
+  const panel = page.getByTestId('panel');
+  await expect(panel).toBeVisible();
+  const host = page.locator('stowlet-panel');
+  await expect(host).toHaveAttribute('data-theme', 'light');
+  await expect(panel).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+
+  // The page turns dark without a reload, the way a theme switch does.
+  await page.evaluate(() => {
+    document.body.style.background = 'oklch(0.2 0 0)';
+    document.body.setAttribute('data-switched', '1');
+  });
+  await expect(host).toHaveAttribute('data-theme', 'dark');
+  await expect(panel).toHaveCSS('background-color', 'rgb(23, 23, 23)');
+
+  // And back to light.
+  await page.evaluate(() => {
+    document.body.style.background = '#f3f4f6';
+  });
+  await expect(host).toHaveAttribute('data-theme', 'light');
+});
