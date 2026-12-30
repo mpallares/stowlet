@@ -26,7 +26,8 @@ contract in `shared/src/adapters/VendorAdapter.ts` and implement it per vendor.
   values live in `web/src/config.ts`).
 - UI mounted with WXT `createShadowRootUi`; styles stay inside the shadow root.
 - State: Zustand (vanilla store + `useStowlet` selector hook).
-- Persistence: Dexie (IndexedDB). Search: MiniSearch serialised into Dexie.
+- Persistence: Dexie (IndexedDB) in the extension's own storage, opened only by the background
+  worker. Search: MiniSearch serialised into Dexie.
 - Settings only in `chrome.storage.sync` (license), small caches in `chrome.storage.local`.
 - Tests: Vitest (unit, `fake-indexeddb`), Playwright (unpacked extension in Chromium).
 - Host permissions: `https://chatgpt.com/*`, `https://claude.ai/*`. Never `<all_urls>`.
@@ -38,25 +39,38 @@ shared/src/adapters/VendorAdapter.ts   contract: id, matches, listConversations,
                                        getConversation, getSidebarMount, observeNavigation,
                                        getCurrentConversationId, conversationUrl, getColorScheme
 extension/src/adapters/registry.ts     picks the adapter for the current URL
+extension/src/adapters/common.ts       mechanics shared by adapters (JSON request, URL watcher, sidebar reader);
+                                       never a selector or endpoint
 extension/src/adapters/chatgpt/        config.ts (all constants), parse.ts (pure), ChatGPTAdapter.ts
 extension/src/adapters/claude/         same layout; cookie auth, organisation lookup, message tree
 extension/src/adapters/mock/           MockAdapter fed by test/fixtures/mock-conversations.json
-extension/src/db/                      Dexie schema + small, pure-ish data access modules
-extension/src/lib/search/              SearchIndex (MiniSearch wrapper), indexer (incremental sync)
+extension/src/db/                      Dexie schema + small, pure-ish data access modules (background only)
+extension/src/data/                    DataApi (api.ts), its Dexie + index implementation (local.ts),
+                                       the messaging client and server (rpc.ts), change notices (changes.ts)
+extension/src/lib/search/              SearchIndex (MiniSearch wrapper, background), indexer (sync loop, runs in the page)
 extension/src/lib/export/              markdown/json formatting, filenames, download helper
 extension/src/store/stowletStore.ts     Zustand store; all side effects go through it
 extension/src/ui/                      React components, no vendor knowledge
 extension/src/entrypoints/             background.ts, stowlet.content/ (panel), popup/
 ```
 
-Data flow: content script resolves an adapter → store `init()` loads Dexie +
-serialised index → `sync()` lists conversations via the adapter, upserts
-metadata, fetches and indexes only conversations whose `updatedAt` moved
-(`indexedUpdatedAt`), then persists the index. Navigation triggers `sync()`.
+Data flow: content script resolves an adapter → store `init()` reads a snapshot from the
+background → `sync()` lists conversations via the adapter and hands the list to the data layer
+(`syncBegin`), which upserts metadata and answers with the conversations whose `updatedAt` moved
+(`indexedUpdatedAt`); the page fetches each one and hands it over (`syncConversation`), and the
+background indexes it and saves. Navigation triggers `sync()`.
+
+Where data lives: the database and the search index are in the extension's own storage
+(`chrome-extension://<id>`), never in the chat site's. A content script cannot open that
+storage, so the panel reaches it only through `DataApi` over the `data:call` message. Never
+import `@/db` or `SearchIndex` as a value from the content script or the UI (types and
+`@/db/constants` are fine); the production content bundle must contain neither Dexie nor
+MiniSearch. Everything that crosses a message must survive JSON (no `Infinity`, `undefined`
+members, `Date`, `Map`). Reasons: `docs/technical-decisions.md`, section 9.1.
 
 Messaging: typed request/response pairs in `shared/src/types/messages.ts`;
-`lib/messaging.ts` wraps `runtime.sendMessage`. Background owns license state,
-remote-config cache and export jobs (formatting). The content script triggers
+`lib/messaging.ts` wraps `runtime.sendMessage`. Background owns the database, the search
+index, license state, remote-config cache and export jobs (formatting). The content script triggers
 the actual file download with an anchor element, so no `downloads` permission.
 
 ## Conventions
@@ -73,6 +87,15 @@ the actual file download with an anchor element, so no `downloads` permission.
   paging run that stopped early is `complete: false`. The indexer deletes local
   records (metadata, folder membership, search index) of conversations missing
   from a complete list; it never prunes from a partial one.
+- A conversation is marked as indexed (`indexedUpdatedAt`) only in the transaction that saves
+  the index holding it (`commitIndex`). If the stored index is missing or unreadable, all
+  markers are cleared. A marker must never claim more than the saved index contains.
+- Only error messages the data layer raises itself cross from the background to the panel
+  (`data/rpc.ts`); a database error's own message can quote stored values.
+- A tab left open across an extension update cannot reach the new background worker. The
+  panel detects it (`runtime.id` is gone) and enters the final `disconnected` state: one
+  message with a Reload page button, no syncing, no per-action errors. Do not add the
+  `scripting` permission to re-inject instead (`docs/technical-decisions.md`, section 9.4).
 - Conversation keys are `${vendorId}:${conversationId}` everywhere in storage.
 - Plan rules live only in `extension/src/entitlements.ts` (`can()`, `limits()`). Every
   gated feature calls it; the store's `requirePro()` shows the upgrade banner. Free:
@@ -177,6 +200,26 @@ Claude specifics: auth is cookie-based (no bearer token); conversations hang off
 an organisation, chosen from the `lastActiveOrg` cookie when readable, else the
 first chat-capable one; the conversation payload is a message tree walked from
 `current_leaf_message_uuid`.
+
+## Rules
+
+1. No new permissions, network requests, analytics or dependencies without asking Maria first.
+2. No change to how user data is stored without a Dexie migration and a test that upgrades an
+   existing database.
+3. Chat content never leaves the browser. Nothing else leaves it except what the privacy policy
+   states. If a change would alter that, stop and tell her.
+4. Store and site copy contain no invented users, reviews, numbers or claims, and never present
+   a feature or site that does not work yet as available.
+5. Before calling a step or item done, run `pnpm lint`, `pnpm typecheck`, `pnpm test` and
+   `pnpm test:e2e`, and build the production zip.
+6. Do not push, deploy, publish, submit or run migrations against the live database. She does
+   that.
+7. If something asked for later conflicts with these rules or with a store policy, stop and say
+   so before doing it.
+
+Work one step or item per session, starting with a short plan naming the files to touch. The
+launch plan and the reasons behind technical choices are in `docs/launch-audit.md` and
+`docs/technical-decisions.md`; record new decisions and their reasons in the latter.
 
 ## Commands
 
