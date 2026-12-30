@@ -263,6 +263,10 @@ async function openPanelIfCollapsed(page) {
       const panel = page.getByTestId('panel');
       if ((await panel.count()) === 0 || !(await panel.isVisible())) await toggle.click();
     }
+    // A profile that has never run Stowlet shows the first-run screen. The demo account holds
+    // only chats meant for the camera, so the script agrees on its behalf.
+    const agree = page.getByTestId('consent-accept');
+    if ((await agree.count()) > 0 && (await agree.isVisible())) await agree.click();
   } catch {
     // Page is mid-navigation; try again on the next poll.
   }

@@ -57,6 +57,8 @@ try {
     document.body.style.color = '#fafafa';
   });
   await page.locator('stowlet-panel[data-theme="dark"]').waitFor({ state: 'attached' });
+  // A fresh profile shows the first-run screen; the stills are of the panel after it.
+  await page.getByTestId('consent-accept').click();
   await page.waitForFunction(
     () =>
       document
