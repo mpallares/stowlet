@@ -35,7 +35,7 @@ export function NoteEditor({ initial, onSave, onCancel }: Props) {
         className="w-full resize-y rounded border border-(--g-border) bg-(--g-bg) px-2 py-1.5 text-[13px] leading-5 outline-none focus:border-(--g-accent)"
       />
       <p className="mt-0.5 px-0.5 text-[11px] text-(--g-fg-muted)">
-        Saved on blur · Esc to cancel · empty removes the note
+        Saves when you click away or press Ctrl/Cmd+Enter · Esc cancels · empty removes the note
       </p>
     </div>
   );

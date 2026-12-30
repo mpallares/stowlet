@@ -96,7 +96,7 @@ export function FolderTree() {
 
       {roots.length === 0 && !creating ? (
         <p className="px-2 py-1 text-xs text-(--g-fg-muted)">
-          No folders yet. Drag a chat onto a folder to file it.
+          No folders yet. Press + to create one, then drag chats onto it.
         </p>
       ) : (
         <ul>

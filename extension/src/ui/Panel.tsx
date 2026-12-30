@@ -78,7 +78,7 @@ export function Panel({ vendorName, conversationUrl }: Props) {
       </div>
 
       <footer className="border-t border-(--g-border) px-4 py-1.5 text-[11px] text-(--g-fg-muted)">
-        Local-first. Nothing leaves this browser.
+        Local-first. Your chats never leave this browser.
       </footer>
     </aside>
   );

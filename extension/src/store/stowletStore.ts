@@ -9,6 +9,7 @@ import {
   type LicenseState,
   type RemoteConfig,
   type VendorAdapter,
+  type VendorId,
 } from '@stowlet/shared';
 import { can, limits, type Feature, type UpgradeReason } from '@/entitlements';
 import { createStore, type StoreApi } from 'zustand/vanilla';
@@ -70,6 +71,8 @@ export interface StowletDeps {
 }
 
 export interface StowletState {
+  /** The site this panel is on. Folders and tags are shared; conversations are per site. */
+  vendorId: VendorId;
   status: AdapterStatus;
   notice: string | null;
   license: LicenseState;
@@ -138,6 +141,16 @@ const STATUS_FOR_ERROR: Record<AdapterErrorCode, AdapterStatus> = {
   unknown: 'needs-update',
 };
 
+/** Why a single conversation could not be fetched, in words. Shown after "Could not load…:". */
+const LOAD_FAILURE: Record<AdapterErrorCode, string> = {
+  'needs-update': 'Stowlet needs an update for this site',
+  unauthenticated: 'you are not logged in to the chat app',
+  network: 'there was a network problem',
+  'not-found': 'the chat no longer exists on the site',
+  disabled: 'this site is temporarily disabled',
+  unknown: 'something unexpected happened',
+};
+
 export type StowletStore = StoreApi<StowletState>;
 
 export function createStowletStore(deps: StowletDeps): StowletStore {
@@ -199,6 +212,7 @@ export function createStowletStore(deps: StowletDeps): StowletStore {
     };
 
     return {
+      vendorId: adapter.id,
       status: 'booting',
       notice: null,
       license: DEFAULT_LICENSE_STATE,
@@ -365,7 +379,9 @@ export function createStowletStore(deps: StowletDeps): StowletStore {
           const conversationId = key.slice(adapter.id.length + 1);
           const result = await adapter.getConversation(conversationId);
           if (!result.ok) {
-            set({ lastError: `Could not load the conversation (${result.error.code})` });
+            set({
+              lastError: `Could not load the conversation: ${LOAD_FAILURE[result.error.code]}.`,
+            });
             return;
           }
           const file = await deps.buildExport(result.value, format, extrasFor(key));

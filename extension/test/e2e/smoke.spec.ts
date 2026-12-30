@@ -179,6 +179,37 @@ test('the database lives in the extension, and a second tab follows changes', as
   await page.getByTestId('new-folder-input').press('Enter');
   await expect(page.locator('[data-folder-name="Shared"]')).toBeVisible();
   await expect(other.locator('[data-folder-name="Shared"]')).toBeVisible();
+
+  // A chat filed from another site is counted apart: the list below shows this site's chats.
+  const folder = page.locator('[data-folder-name="Shared"]');
+  const folderId = ((await folder.getAttribute('data-testid')) ?? '').replace('folder-', '');
+  await worker.evaluate(
+    (id) =>
+      new Promise<void>((resolve, reject) => {
+        const open = indexedDB.open('stowlet');
+        open.onerror = () => reject(new Error('open failed'));
+        open.onsuccess = () => {
+          const tx = open.result.transaction('folder_items', 'readwrite');
+          tx.objectStore('folder_items').put({
+            id: 'claude:elsewhere',
+            folderId: id,
+            vendorId: 'claude',
+            conversationId: 'elsewhere',
+            order: 0,
+            addedAt: 1,
+          });
+          tx.oncomplete = () => {
+            open.result.close();
+            resolve();
+          };
+          tx.onerror = () => reject(new Error('write failed'));
+        };
+      }),
+    folderId,
+  );
+  await page.getByTestId('conversation-mock-0001').dragTo(folder.getByTestId('folder-select'));
+  await expect(folder.getByTestId('folder-count')).toHaveText('1');
+  await expect(folder.getByTestId('folder-count-elsewhere')).toHaveText('+1 elsewhere');
 });
 
 test('after the extension is updated, an open tab asks for a reload', async ({ context }) => {
