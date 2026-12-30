@@ -5,7 +5,7 @@ import {
   COMPANY_COUNTRY,
   COMPANY_NAME,
   GOVERNING_LAW,
-  LEGAL_LAST_UPDATED,
+  TERMS_LAST_UPDATED,
   SITE_NAME,
   SUPPORT_EMAIL,
 } from '@/config';
@@ -21,7 +21,7 @@ export default function TermsPage() {
     <PageShell prose>
       <h1>Terms of service</h1>
       <p>
-        Last updated {LEGAL_LAST_UPDATED}. These terms apply to the {SITE_NAME} Chrome extension and
+        Last updated {TERMS_LAST_UPDATED}. These terms apply to the {SITE_NAME} Chrome extension and
         to Pro licenses for it. {SITE_NAME} is made and operated by {COMPANY_NAME}, a self-employed
         individual based in {COMPANY_COUNTRY} (&quot;we&quot;). Installing the extension or buying a
         license means you accept them.

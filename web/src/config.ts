@@ -64,7 +64,9 @@ export const SUPPORT_EMAIL = 'hello@stowlet.app';
 export const COMPANY_NAME = 'Maria Pallares';
 export const COMPANY_COUNTRY = 'Portugal';
 export const GOVERNING_LAW = 'Portugal';
-export const LEGAL_LAST_UPDATED = '2026-12-07';
+/** Each legal page carries its own date: change one when that page's text changes. */
+export const PRIVACY_LAST_UPDATED = '2026-12-30';
+export const TERMS_LAST_UPDATED = '2026-12-07';
 
 export const FREE_FOLDER_LIMIT = 5;
 

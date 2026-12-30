@@ -40,6 +40,11 @@ export default function SupportPage() {
           Open or reload chatgpt.com or claude.ai. The {SITE_NAME} panel opens on the right edge.
           Its close button collapses it to a small drawer tab; click the tab to open it again.
         </li>
+        <li>
+          The first time, the panel explains what {SITE_NAME} reads and where it keeps it. Nothing
+          is read until you press <strong>Agree and start reading my chats</strong>. You only do
+          this once, for both sites.
+        </li>
       </ol>
       <p>
         {SITE_NAME} is built and tested for Chrome. Other Chromium-based browsers that install from
@@ -122,9 +127,9 @@ export default function SupportPage() {
       <h2>Search</h2>
       <p>
         Free searches titles. Pro searches the full text of messages and lets you tag chats and add
-        notes. The index is built in the background the first time you open the panel on a site and
-        updated for chats that changed since. On a very large history the first index can take a
-        minute; the panel stays usable.
+        notes. The index is built in the background once you have agreed on the first-run screen,
+        each time you open or reload a chat site, and updated for chats that changed since. A large
+        history is indexed over several visits; the panel stays usable meanwhile.
       </p>
 
       <h2>Refunds</h2>
@@ -146,9 +151,11 @@ export default function SupportPage() {
 
       <h2>Removing your data</h2>
       <p>
-        Uninstall the extension from <code>chrome://extensions</code>. Chrome deletes the folders,
-        index and settings with it. If you bought a license, we also hold a license record; email us
-        to have it deleted, as the <a href="/privacy">privacy policy</a> describes.
+        To stop {SITE_NAME} reading your chats without removing it, click its icon in the Chrome
+        toolbar and choose <strong>Stop reading my chats</strong>. What is already stored stays. To
+        delete it, uninstall the extension from <code>chrome://extensions</code>. Chrome deletes the
+        folders, index and settings with it. If you bought a license, we also hold a license record;
+        email us to have it deleted, as the <a href="/privacy">privacy policy</a> describes.
       </p>
 
       <h2>Contact</h2>

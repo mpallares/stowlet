@@ -5,7 +5,7 @@ import { PageShell } from '@/components/PageShell';
 import {
   COMPANY_COUNTRY,
   COMPANY_NAME,
-  LEGAL_LAST_UPDATED,
+  PRIVACY_LAST_UPDATED,
   SITE_NAME,
   SUPPORT_EMAIL,
 } from '@/config';
@@ -21,32 +21,80 @@ export default function PrivacyPage() {
     <PageShell prose>
       <h1>Privacy policy</h1>
       <p>
-        Last updated {LEGAL_LAST_UPDATED}. This policy covers the {SITE_NAME} Chrome extension and
+        Last updated {PRIVACY_LAST_UPDATED}. This policy covers the {SITE_NAME} Chrome extension and
         this website, both operated by {COMPANY_NAME}, a self-employed individual based in{' '}
         {COMPANY_COUNTRY} (&quot;we&quot;).
       </p>
       <p>
-        The short version: the extension works inside your browser. It never sends your chats, their
-        titles or your folders to us or to anyone else. The only thing the extension sends us is
-        your license key, if you have one: when you enter it, and about once a day afterwards to
-        confirm it is still valid. If you buy a license, we also hold a small purchase record,
-        described below.
+        The short version: the extension works inside your browser and reads nothing until you agree
+        on its first-run screen. It never sends your chats, their titles, your folders or your notes
+        to us or to anyone else. Two requests reach us from the extension: a small configuration
+        file, and your license key if you have one (when you enter it, and about once a day
+        afterwards to confirm it is still valid). If you buy a license, we also hold a small
+        purchase record, described below.
+      </p>
+
+      <h2>Your agreement comes first</h2>
+      <p>
+        The first time the {SITE_NAME} panel opens on a chat site, it shows a screen that says what
+        the extension will read, where it keeps it and what reaches this website. Until you press
+        the button on that screen, the extension asks the chat site for nothing about your
+        conversations and stores nothing about them. Closing the panel or choosing &quot;Not
+        now&quot; is not agreement. Before you agree, the only thing the extension looks at on the
+        page is its colours, so that the panel matches a light or dark theme.
+      </p>
+      <p>
+        You can withdraw at any time: click the {SITE_NAME} icon in the Chrome toolbar and choose
+        &quot;Stop reading my chats&quot;. The extension then stops reading and shows the first
+        screen again. What it already stored stays until you uninstall it. If a later version reads
+        something that screen did not describe, it asks again.
+      </p>
+
+      <h2>What the extension reads</h2>
+      <p>After you agree, and only on chatgpt.com and claude.ai while you are signed in:</p>
+      <ul>
+        <li>
+          <strong>The list of your conversations</strong>: their titles, identifiers and dates.
+        </li>
+        <li>
+          <strong>The text of each conversation</strong>, with who said what and when. Images, files
+          and other attachments are not read.
+        </li>
+        <li>
+          <strong>On chatgpt.com, a short-lived access token.</strong> The site gives its own pages
+          this token and expects it with each request. The extension reads it and sends it back to
+          chatgpt.com, as the site itself does. It is held in memory for up to ten minutes, never
+          stored and never sent anywhere else.
+        </li>
+        <li>
+          <strong>On claude.ai, the workspaces your account belongs to</strong> and one cookie that
+          names the workspace in use, to know where your conversations are. No other cookie is read.
+        </li>
+        <li>
+          <strong>The address of the page</strong>, to know which conversation is open, and the
+          links in the site&apos;s own sidebar if the list cannot be loaded any other way.
+        </li>
+      </ul>
+      <p>
+        These requests go from the page to the chat provider you are using, with the session you are
+        already signed into. They do not go to us. The extension never sees your password.
       </p>
 
       <h2>What the extension stores, and where</h2>
       <p>
-        Everything below is stored locally in your Chrome profile using the browser&apos;s own
-        storage (IndexedDB and <code>chrome.storage</code>). We cannot read it.
+        Everything below is stored in the extension&apos;s own storage in your Chrome profile
+        (IndexedDB and <code>chrome.storage</code>), separate from the chat sites&apos; storage. We
+        cannot read it.
       </p>
       <ul>
         <li>
-          <strong>Folders, pins and tags</strong> you create, and which conversation belongs to
-          which folder.
+          <strong>Folders, pins, tags and notes</strong> you create: their names and colours, which
+          conversation belongs to which folder, and the text of your notes.
         </li>
         <li>
-          <strong>Conversation metadata</strong>: the title, the vendor (ChatGPT or Claude), the
-          conversation identifier, the last-modified time and a short preview used in search
-          results.
+          <strong>Conversation metadata</strong>: the title, the site (ChatGPT or Claude), the
+          conversation identifier, the created and last-modified times, the number of messages and a
+          short preview, which is the beginning of your first message.
         </li>
         <li>
           <strong>A search index</strong> built from the text of your conversations, so that search
@@ -59,12 +107,14 @@ export default function PrivacyPage() {
           privacy policy.
         </li>
         <li>
-          <strong>A cached copy of the configuration file</strong> described below, and whether the
-          panel was last open or closed.
+          <strong>Small settings</strong>: a cached copy of the configuration file described below,
+          whether the panel was last open or closed, the date you agreed on the first-run screen,
+          and a marker of when your folders last changed so that other open tabs can catch up.
         </li>
       </ul>
+      <p>What you type into the search box is not stored.</p>
 
-      <h2>What the extension sends</h2>
+      <h2>What the extension sends to us</h2>
       <h3>License validation</h3>
       <p>
         When you enter a license key in the extension, the key is sent to our license service on
@@ -77,18 +127,13 @@ export default function PrivacyPage() {
       </p>
       <h3>Configuration file</h3>
       <p>
-        On startup, and at most every six hours, the extension downloads a small static JSON file
-        from this website. It lists which chat apps are currently supported and may contain a short
-        notice to show in the panel. This is an ordinary web request to our hosting provider, which
-        may log your IP address and user agent in standard server logs. The file is configuration
-        only, never code.
-      </p>
-      <h3>Requests to the chat apps themselves</h3>
-      <p>
-        To list and read your conversations, the extension makes requests to chatgpt.com or
-        claude.ai from within those pages, using the session you are already logged into. These
-        requests go to the chat provider you are using, not to us, and are the same kind of request
-        the site makes on its own.
+        The extension downloads a small static JSON file from this website when it is installed or
+        updated and when the browser starts, and otherwise at most every six hours. This happens
+        whether or not you have agreed on the first-run screen, because the request carries nothing
+        about you or your chats. The file lists which chat apps are currently supported and may
+        contain a short notice to show in the panel. It is an ordinary web request to our hosting
+        provider, which may log your IP address and user agent in standard server logs. The file is
+        configuration only, never code.
       </p>
       <p>There is no analytics, no telemetry, no crash reporting and no advertising.</p>
 
@@ -105,7 +150,10 @@ export default function PrivacyPage() {
             <td>
               <code>storage</code>
             </td>
-            <td>Save your license key, the plan it unlocks and the configuration cache.</td>
+            <td>
+              Save your license key, the plan it unlocks, the configuration cache, your agreement
+              and whether the panel is open.
+            </td>
           </tr>
           <tr>
             <td>
@@ -203,11 +251,13 @@ export default function PrivacyPage() {
 
       <h2>How to delete everything</h2>
       <p>
-        Uninstall the extension. Chrome removes the extension&apos;s IndexedDB database and its{' '}
-        <code>chrome.storage</code> data at that point. If Chrome sync is on, the license-key value
-        in <code>chrome.storage.sync</code> is removed from the synced set as well. To delete your
-        license record and the purchase record associated with your email, contact us: we will
-        delete the former and relay the request for the latter to Paddle.
+        To stop the extension reading without removing it, use &quot;Stop reading my chats&quot; in
+        its toolbar popup. To delete what it stored, uninstall the extension. Chrome removes the
+        extension&apos;s IndexedDB database and its <code>chrome.storage</code> data at that point.
+        If Chrome sync is on, the license-key value in <code>chrome.storage.sync</code> is removed
+        from the synced set as well. To delete your license record and the purchase record
+        associated with your email, contact us: we will delete the former and relay the request for
+        the latter to Paddle.
       </p>
 
       <h2>Your rights</h2>

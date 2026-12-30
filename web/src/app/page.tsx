@@ -100,7 +100,7 @@ const features = [
 const faq: FaqItem[] = [
   {
     q: 'Does Stowlet read my chats?',
-    a: 'Yes, inside your browser, to build the search index. The text is stored in IndexedDB on your computer and is never sent to us or anyone else.',
+    a: 'Yes, inside your browser, to build the search index, and only after you agree on its first screen, which says exactly what is read. The index is stored on your computer and is never sent to us or anyone else. You can turn the reading off again from the toolbar icon.',
   },
   {
     q: 'What leaves my browser?',
@@ -423,6 +423,11 @@ export default function Home() {
                 <p className="mt-4 leading-7 text-neutral-300">
                   Folders, pins and the search index live in IndexedDB in your Chrome profile.
                   Export writes a file straight to your downloads folder.
+                </p>
+                <p className="mt-4 text-sm leading-6 text-neutral-400">
+                  {SITE_NAME}&apos;s use of the data it reads follows the Chrome Web Store User Data
+                  Policy, including the Limited Use requirements. The privacy policy has the full
+                  statement.
                 </p>
                 <Link
                   href="/privacy"
