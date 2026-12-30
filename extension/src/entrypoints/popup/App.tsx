@@ -9,6 +9,7 @@ import {
   type RemoteConfig,
 } from '@stowlet/shared';
 import { browser } from 'wxt/browser';
+import { CONSENT_KEY, parseConsent, readConsent, writeConsent, type Consent } from '@/lib/consent';
 import { sendToBackground } from '@/lib/messaging';
 
 const CHECK_MESSAGE: Record<LicenseCheck, string> = {
@@ -23,6 +24,7 @@ export function App() {
   const [config, setConfig] = useState<RemoteConfig>(DEFAULT_REMOTE_CONFIG);
   const [key, setKey] = useState('');
   const [checking, setChecking] = useState(false);
+  const [consent, setConsent] = useState<Consent | null>(null);
   const version = browser.runtime.getManifest().version;
 
   useEffect(() => {
@@ -31,6 +33,15 @@ export function App() {
       setKey(l.key ?? '');
     });
     void sendToBackground('remoteConfig:get', {}).then(setConfig);
+    void readConsent().then(setConsent);
+    // Stay in step when the agreement is given in a panel while the popup is open.
+    const onStorage = (changes: Record<string, { newValue?: unknown }>, area: string): void => {
+      if (area === 'local' && CONSENT_KEY in changes) {
+        setConsent(parseConsent(changes[CONSENT_KEY]?.newValue));
+      }
+    };
+    browser.storage.onChanged.addListener(onStorage);
+    return () => browser.storage.onChanged.removeListener(onStorage);
   }, []);
 
   const save = async (): Promise<void> => {
@@ -99,6 +110,36 @@ export function App() {
           The key is checked with stowlet.app and stored in your browser profile. Nothing else is
           sent.
         </p>
+      </section>
+
+      <section className="flex flex-col gap-1">
+        <h2 className="text-xs font-semibold tracking-wide text-gray-500 uppercase">
+          Reading your chats
+        </h2>
+        {consent ? (
+          <>
+            <p className="text-xs" data-testid="consent-state">
+              On since {new Date(consent.grantedAt).toLocaleDateString()}. Stowlet reads your chats
+              on chatgpt.com and claude.ai to build its index, which stays in this browser.
+            </p>
+            <button
+              type="button"
+              data-testid="consent-withdraw"
+              onClick={() => void writeConsent(false)}
+              className="self-start rounded border border-gray-300 px-2 py-1 text-xs hover:bg-gray-100 dark:border-gray-600 dark:hover:bg-gray-800"
+            >
+              Stop reading my chats
+            </button>
+            <p className="text-xs text-gray-500">
+              Stopping keeps what is already stored. Uninstalling Stowlet deletes it.
+            </p>
+          </>
+        ) : (
+          <p className="text-xs" data-testid="consent-state">
+            Off. Stowlet reads nothing until you agree on the screen in its panel on chatgpt.com or
+            claude.ai.
+          </p>
+        )}
       </section>
 
       <section className="flex flex-col gap-1">

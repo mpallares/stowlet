@@ -32,6 +32,8 @@ import type { SearchHit } from '@/lib/search/SearchIndex';
 
 export type AdapterStatus =
   | 'booting'
+  /** The user has not agreed to Stowlet reading their chats (yet, or any more). Nothing is read. */
+  | 'needs-consent'
   | 'ready'
   | 'syncing'
   | 'needs-update'
@@ -68,6 +70,9 @@ export interface StowletDeps {
   download: (file: Downloadable) => void;
   readPanelOpen: () => Promise<boolean>;
   writePanelOpen: (open: boolean) => Promise<void>;
+  /** Whether the user has agreed to Stowlet reading their chats. */
+  readConsent: () => Promise<boolean>;
+  writeConsent: (granted: boolean) => Promise<void>;
   reloadPage: () => void;
 }
 
@@ -101,6 +106,10 @@ export interface StowletState {
   dragging: ConversationKey | null;
 
   init: () => Promise<void>;
+  /** The button on the first-run screen: records the agreement and starts reading. */
+  giveConsent: () => Promise<void>;
+  /** The stored agreement changed, here or in another tab or the popup. */
+  consentChanged: (granted: boolean) => Promise<void>;
   /** Re-reads the license from the background, e.g. after a key was saved in the popup. */
   reloadLicense: () => Promise<void>;
   sync: () => Promise<void>;
@@ -161,6 +170,13 @@ export function createStowletStore(deps: StowletDeps): StowletStore {
   /** Counts searches, so a slow answer never replaces the result of a newer query. */
   let searchSeq = 0;
   let syncing: Promise<void> | null = null;
+  /**
+   * False until the user agrees on the first-run screen. While it is false nothing is asked of
+   * the adapter that reads the chat site: no listing, no conversation, not even the address.
+   */
+  let consented = false;
+  let siteEnabled = true;
+  let stopSync = new AbortController();
 
   return createStore<StowletState>()((set, get) => {
     const runSearch = async (): Promise<void> => {
@@ -231,7 +247,7 @@ export function createStowletStore(deps: StowletDeps): StowletStore {
       hits: [],
       hiddenMatches: 0,
       panelOpen: true,
-      currentConversationId: adapter.getCurrentConversationId(),
+      currentConversationId: null,
       progress: null,
       upgrade: null,
       exportProgress: null,
@@ -252,9 +268,38 @@ export function createStowletStore(deps: StowletDeps): StowletStore {
           deps.getRemoteConfig(),
           deps.readPanelOpen().catch(() => true),
         ]);
+        siteEnabled = config.adapters[adapter.id]?.enabled ?? false;
         set({ license, notice: config.notice ?? null, panelOpen });
+        await get().consentChanged(await deps.readConsent().catch(() => false));
+      },
+
+      async giveConsent() {
+        try {
+          await deps.writeConsent(true);
+        } catch (e) {
+          log.error('store', 'consent-save-failed', { kind: errorKind(e) });
+          reportError(e);
+          return;
+        }
+        await get().consentChanged(true);
+      },
+
+      async consentChanged(granted) {
+        if (get().status === 'disconnected') return;
+        if (!granted) {
+          // Stop at once: no further request to the chat site, and the first-run screen is back.
+          consented = false;
+          stopSync.abort();
+          set({ status: 'needs-consent', progress: null, currentConversationId: null });
+          return;
+        }
+        if (consented) return;
+        consented = true;
+        // A run stopped by an earlier withdrawal may still be finishing its last request.
+        await syncing?.catch(() => undefined);
+        stopSync = new AbortController();
         await get().refresh();
-        if (!config.adapters[adapter.id]?.enabled) {
+        if (!siteEnabled) {
           set({ status: 'disabled' });
           return;
         }
@@ -264,13 +309,15 @@ export function createStowletStore(deps: StowletDeps): StowletStore {
 
       async sync() {
         if (syncing) return syncing;
-        if (get().status === 'disconnected') return;
+        if (!consented || get().status === 'disconnected' || get().status === 'disabled') return;
+        const { signal } = stopSync;
         syncing = (async () => {
           set({ status: 'syncing', progress: null });
           let status: AdapterStatus = 'ready';
           try {
             const outcome = await syncVendor(adapter, data, {
               onProgress: (progress) => set({ progress }),
+              signal,
             });
             if (!outcome.ok) status = STATUS_FOR_ERROR[outcome.error.code];
             await get().refresh();
@@ -280,7 +327,8 @@ export function createStowletStore(deps: StowletDeps): StowletStore {
             log.error('store', 'sync-failed', { kind: errorKind(e) });
             reportError(e);
           }
-          if (get().status === 'disconnected') return;
+          // Disconnected, or consent withdrawn while it ran: that state stays.
+          if (get().status !== 'syncing') return;
           set({ status, progress: null });
           await runSearch();
         })().finally(() => {
@@ -297,7 +345,7 @@ export function createStowletStore(deps: StowletDeps): StowletStore {
           items,
           tags,
           conversations,
-          currentConversationId: adapter.getCurrentConversationId(),
+          currentConversationId: consented ? adapter.getCurrentConversationId() : null,
         });
       },
 

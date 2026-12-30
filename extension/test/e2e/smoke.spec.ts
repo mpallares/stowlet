@@ -310,3 +310,79 @@ test("the panel follows the page's theme, not the computer's", async ({ context 
   });
   await expect(host).toHaveAttribute('data-theme', 'light');
 });
+
+test('nothing is read until the first-run screen is agreed to, and it can be turned off', async ({
+  context,
+}) => {
+  const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent('serviceworker'));
+  await worker.evaluate("chrome.storage.local.remove('consent')");
+  /** Conversations Stowlet has stored; 0 when it has read nothing. */
+  const stored = (): Promise<number> =>
+    worker.evaluate(
+      () =>
+        new Promise<number>((resolve) => {
+          const open = indexedDB.open('stowlet');
+          open.onerror = () => resolve(0);
+          open.onsuccess = () => {
+            const db = open.result;
+            if (!db.objectStoreNames.contains('conversations_meta')) {
+              db.close();
+              resolve(0);
+              return;
+            }
+            const count = db
+              .transaction('conversations_meta')
+              .objectStore('conversations_meta')
+              .count();
+            count.onsuccess = () => {
+              db.close();
+              resolve(count.result);
+            };
+            count.onerror = () => resolve(0);
+          };
+        }),
+    );
+
+  const page = await context.newPage();
+  await page.goto('/');
+  const status = page.getByTestId('status');
+  await expect(status).toHaveAttribute('data-status', 'needs-consent');
+  const screen = page.getByTestId('consent');
+  await expect(screen).toContainText('Nothing is read until you press the button below');
+  await expect(screen).toContainText('chatgpt.com and claude.ai');
+  await expect(screen).toContainText('a small settings file, and a check of your license key');
+  // The rest of the panel is not there, and nothing was fetched or stored.
+  await expect(page.getByTestId('search-input')).toHaveCount(0);
+  await expect(page.getByTestId('sync-button')).toBeDisabled();
+  await page.waitForTimeout(800);
+  expect(await stored()).toBe(0);
+
+  // A second tab waits too. "Not now" is not agreement: it only collapses the panel.
+  const other = await context.newPage();
+  await other.goto('/');
+  await expect(other.getByTestId('status')).toHaveAttribute('data-status', 'needs-consent');
+  await other.getByTestId('consent-later').click();
+  await expect(other.getByTestId('panel-toggle')).toBeVisible();
+  expect(await stored()).toBe(0);
+  await other.getByTestId('panel-toggle').click();
+  await expect(other.getByTestId('consent')).toBeVisible();
+
+  // Agreeing in one tab starts both.
+  await page.getByTestId('consent-accept').click();
+  await expect(status).toHaveAttribute('data-status', 'ready', { timeout: 15_000 });
+  await expect(page.getByTestId('conversation-mock-0001')).toBeVisible();
+  await expect(other.getByTestId('status')).toHaveAttribute('data-status', 'ready', {
+    timeout: 15_000,
+  });
+  expect(await stored()).toBe(5);
+
+  // The popup says it is on and can turn it off; the panels go back to the first-run screen.
+  const popup = await context.newPage();
+  await popup.goto(worker.url().replace('background.js', 'popup.html'));
+  await expect(popup.getByTestId('consent-state')).toContainText('On since');
+  await popup.getByTestId('consent-withdraw').click();
+  await expect(popup.getByTestId('consent-state')).toContainText('Off');
+  await expect(status).toHaveAttribute('data-status', 'needs-consent');
+  await expect(page.getByTestId('consent')).toBeVisible();
+  await expect(other.getByTestId('status')).toHaveAttribute('data-status', 'needs-consent');
+});

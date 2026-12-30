@@ -20,6 +20,12 @@ export const test = base.extend<{ context: BrowserContext }>({
       headless: true,
       args: [`--disable-extensions-except=${extensionPath}`, `--load-extension=${extensionPath}`],
     });
+    // Most tests are about the panel after the first-run screen. The agreement is stored the
+    // way the screen stores it; the consent test removes it again to start from a fresh install.
+    const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent('serviceworker'));
+    await worker.evaluate(
+      'chrome.storage.local.set({ consent: { version: 1, grantedAt: Date.now() } })',
+    );
     await use(context);
     await context.close();
   },

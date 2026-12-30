@@ -1,18 +1,31 @@
 import { useStowlet } from '@/store/context';
+import type { AdapterStatus } from '@/store/stowletStore';
 import type { ConversationUrl } from './ConversationRow';
+import { ConsentScreen } from './ConsentScreen';
 import { ConversationList } from './ConversationList';
 import { FolderTree } from './FolderTree';
 import { IconClose, IconDrawer, IconRefresh } from './icons';
 import { SearchBox } from './SearchBox';
 import { StatusBanner } from './StatusBanner';
 
+/** States in which pressing Sync could do nothing. */
+const NO_SYNC: ReadonlySet<AdapterStatus> = new Set([
+  'syncing',
+  'disabled',
+  'disconnected',
+  'needs-consent',
+]);
+
 interface Props {
   vendorName: string;
   /** Where a conversation opens on its own site; null when that site has no adapter. */
   conversationUrl: ConversationUrl;
+  /** The sites Stowlet reads, named on the first-run screen. */
+  sites: string[];
+  privacyUrl: string;
 }
 
-export function Panel({ vendorName, conversationUrl }: Props) {
+export function Panel({ vendorName, conversationUrl, sites, privacyUrl }: Props) {
   const open = useStowlet((s) => s.panelOpen);
   const setPanelOpen = useStowlet((s) => s.setPanelOpen);
   const sync = useStowlet((s) => s.sync);
@@ -48,7 +61,7 @@ export function Panel({ vendorName, conversationUrl }: Props) {
           type="button"
           aria-label="Sync now"
           data-testid="sync-button"
-          disabled={status === 'syncing' || status === 'disabled' || status === 'disconnected'}
+          disabled={NO_SYNC.has(status)}
           onClick={() => void sync()}
           className="rounded p-1 text-(--g-fg-muted) hover:bg-(--g-bg-hover) hover:text-(--g-fg) disabled:opacity-40"
         >
@@ -65,19 +78,28 @@ export function Panel({ vendorName, conversationUrl }: Props) {
         </button>
       </header>
 
-      <div className="flex flex-col gap-2.5 px-4 py-3">
-        <StatusBanner />
-        <SearchBox />
-      </div>
+      {status === 'needs-consent' ? (
+        <>
+          <div data-testid="status" data-status={status} hidden />
+          <ConsentScreen sites={sites} privacyUrl={privacyUrl} />
+        </>
+      ) : (
+        <>
+          <div className="flex flex-col gap-2.5 px-4 py-3">
+            <StatusBanner />
+            <SearchBox />
+          </div>
 
-      <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-        <div className="max-h-[45%] overflow-y-auto border-b border-(--g-border) px-3 pb-3">
-          <FolderTree />
-        </div>
-        <div className="min-h-0 flex-1 overflow-y-auto px-2 py-1.5">
-          <ConversationList conversationUrl={conversationUrl} />
-        </div>
-      </div>
+          <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+            <div className="max-h-[45%] overflow-y-auto border-b border-(--g-border) px-3 pb-3">
+              <FolderTree />
+            </div>
+            <div className="min-h-0 flex-1 overflow-y-auto px-2 py-1.5">
+              <ConversationList conversationUrl={conversationUrl} />
+            </div>
+          </div>
+        </>
+      )}
 
       <footer className="border-t border-(--g-border) px-4 py-1.5 text-[11px] text-(--g-fg-muted)">
         Local-first. Your chats never leave this browser.

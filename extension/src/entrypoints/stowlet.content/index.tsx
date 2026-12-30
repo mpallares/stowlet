@@ -6,7 +6,8 @@ import { conversationUrlFor, resolveAdapter } from '@/adapters/registry';
 import type { VendorAdapter } from '@stowlet/shared';
 import { changedByAnotherClient, DATA_CHANGED_KEY } from '@/data/changes';
 import { createRemoteData } from '@/data/rpc';
-import { contentMatches } from '@/hosts';
+import { contentMatches, PROD_HOSTS } from '@/hosts';
+import { CONSENT_KEY, parseConsent, readConsent, writeConsent } from '@/lib/consent';
 import { downloadFile } from '@/lib/export/download';
 import { newId } from '@/lib/id';
 import { log } from '@/lib/log';
@@ -63,6 +64,8 @@ export default defineContentScript({
       download: downloadFile,
       readPanelOpen,
       writePanelOpen,
+      readConsent: async () => (await readConsent()) !== null,
+      writeConsent,
       reloadPage: () => location.reload(),
     });
     onDisconnected = () => store.getState().markDisconnected();
@@ -84,7 +87,12 @@ export default defineContentScript({
         const root = createRoot(container);
         root.render(
           <StoreProvider value={store}>
-            <Panel vendorName={adapter.displayName} conversationUrl={conversationUrlFor} />
+            <Panel
+              vendorName={adapter.displayName}
+              conversationUrl={conversationUrlFor}
+              sites={PROD_HOSTS.map((pattern) => new URL(pattern.replace('*', '')).hostname)}
+              privacyUrl={PRIVACY_URL}
+            />
           </StoreProvider>,
         );
         return root;
@@ -123,6 +131,11 @@ export default defineContentScript({
     // Another panel (another tab, or the other site) changed folders, tags, pins or notes.
     const onStorage = (changes: Record<string, { newValue?: unknown }>, area: string): void => {
       if (area === 'sync' && 'license' in changes) void store.getState().reloadLicense();
+      // Agreement given or withdrawn in another tab or in the popup.
+      if (area === 'local' && CONSENT_KEY in changes) {
+        const granted = parseConsent(changes[CONSENT_KEY]?.newValue) !== null;
+        void store.getState().consentChanged(granted);
+      }
       if (area === 'local' && changedByAnotherClient(changes[DATA_CHANGED_KEY], clientId)) {
         void store.getState().refresh();
       }
@@ -130,14 +143,28 @@ export default defineContentScript({
     browser.storage.onChanged.addListener(onStorage);
     ctx.onInvalidated(() => browser.storage.onChanged.removeListener(onStorage));
 
-    const stop = adapter.observeNavigation(() => {
-      void store.getState().sync();
+    // Watching the address is reading the page too, so it only runs while the user agrees.
+    let stopWatching: (() => void) | null = null;
+    const followConsent = (): void => {
+      const agreed = store.getState().status !== 'needs-consent';
+      if (agreed && !stopWatching) {
+        stopWatching = adapter.observeNavigation(() => void store.getState().sync());
+      } else if (!agreed && stopWatching) {
+        stopWatching();
+        stopWatching = null;
+      }
+    };
+    followConsent();
+    const unsubscribe = store.subscribe(followConsent);
+    ctx.onInvalidated(() => {
+      unsubscribe();
+      stopWatching?.();
     });
-    ctx.onInvalidated(stop);
   },
 });
 
 const OS_DARK = '(prefers-color-scheme: dark)';
+const PRIVACY_URL = 'https://stowlet.app/privacy';
 
 /**
  * Gives the panel the page's theme: what the adapter can tell, else the OS setting. The
