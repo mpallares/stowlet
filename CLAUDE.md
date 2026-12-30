@@ -96,6 +96,14 @@ the actual file download with an anchor element, so no `downloads` permission.
   panel detects it (`runtime.id` is gone) and enters the final `disconnected` state: one
   message with a Reload page button, no syncing, no per-action errors. Do not add the
   `scripting` permission to re-inject instead (`docs/technical-decisions.md`, section 9.4).
+- **Nothing is read from a chat site before the user agrees.** The first-run screen
+  (`ui/ConsentScreen.tsx`) is the only place agreement is given; it is stored by
+  `lib/consent.ts` in `chrome.storage.local`. Until then the store stays in `needs-consent` and
+  must not call the adapter's `listConversations`, `getConversation`, `getCurrentConversationId`
+  or `observeNavigation`. Reading the page's theme and fetching the config file are allowed
+  before it. If a change makes Stowlet read something the screen does not describe, update the
+  screen and the privacy policy together and raise `CONSENT_VERSION` so people are asked again
+  (`docs/technical-decisions.md`, section 16).
 - Conversation keys are `${vendorId}:${conversationId}` everywhere in storage.
 - Plan rules live only in `extension/src/entitlements.ts` (`can()`, `limits()`). Every
   gated feature calls it; the store's `requirePro()` shows the upgrade banner. Free:

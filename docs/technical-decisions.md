@@ -501,3 +501,110 @@ signed-in browser. The fallback is there so the answer does not depend on it.
 computer's scheme to dark over a white mock page. It now gives the mock page a dark background,
 since that is what the panel follows. The stills were re-captured into a scratch folder to confirm they
 come out dark; the ones in `web/public` were left as they are.
+
+## 16. Agreement before anything is read (built 2026-12-30)
+
+### Why it was needed
+
+The launch audit found that Stowlet started reading the session, the chat list and the chat text
+the first time a chat site loaded after install, with no question asked. The brief asked for a
+first-run screen, and for the store's rule to be re-read before relying on it.
+
+### What the Chrome Web Store pages say today
+
+Read on 2026-12-30: the disclosure requirements, the user data FAQ, the Limited Use page and the
+privacy policy page under `developer.chrome.com/docs/webstore/program-policies/`. None shows a
+"last updated" date. The points that shaped the design, each quoted from those pages:
+
+| Point                               | What the page says                                                                                                        | What it means here                                                                            |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| Data kept only on the device counts | Extensions must disclose how they handle user data "even when data is processed or stored locally"                        | "It never leaves your browser" does not remove the duty to ask.                               |
+| What "handle" means                 | "collecting, transmitting, using, or sharing user data"                                                                   | Reading and indexing are handling.                                                            |
+| Where the disclosure must be        | "must occur within the Product's user interface", and "must not be located only in a privacy policy"                      | It has to be a screen in the extension. The store listing does not count either.              |
+| What it must say                    | "the types of user data to be collected and how they will be used"                                                        | The screen lists what is read, where it is kept and what reaches the site.                    |
+| What form agreement takes           | "a specific action clearly agreeing to the disclosure before collecting or handling user data"                            | A button whose label says what is agreed to. Nothing is read before it.                       |
+| Later changes                       | "the extension must prominently disclose data practice changes"                                                           | The agreement carries a version; raising it asks again.                                       |
+| Limited Use statement               | The FAQ says to "show a Limited Use disclosure on your project's homepage"; the policy says on a website of the extension | The statement was only on the privacy page. The landing page now carries it too, with a link. |
+
+The pages do not say whether closing a dialog may count as agreement. The design does not rely on
+it: only the button counts.
+
+### Decisions
+
+| Decision                                                                  | Why                                                                                                                                                                                                                           |
+| ------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The screen is inside the panel, in place of the folders and the chat list | The store requires it in the product's own interface, and the panel is where the reading would show. The user meets it at the moment they first see Stowlet on a chat site.                                                   |
+| Asked once, for both sites                                                | One clear question is better than two, the screen names both sites, and the database is shared, so a per-site answer would be artificial.                                                                                     |
+| The site names on the screen come from the manifest's host list           | The screen cannot fall out of step with what the extension is allowed to read when a site is added.                                                                                                                           |
+| The button reads "Agree and start reading my chats"                       | The store asks for an action "clearly agreeing". A label like "Continue" or "Get started" would not say what is being agreed to.                                                                                              |
+| "Not now" only collapses the panel; closing it is the same                | Neither is agreement. The screen is there again whenever the panel is opened.                                                                                                                                                 |
+| Before agreement the store never calls the adapter's four reading methods | "Nothing is read" has to be true in the code, not only on the screen. That covers the chat list, a conversation, the open conversation's id and the address watcher. A unit test counts the adapter's calls and expects zero. |
+| The page's theme is still read before agreement                           | It is the page's colours, not user data, and without it the screen itself could be dark on a light site.                                                                                                                      |
+| The config file is still fetched before agreement                         | It carries nothing about the user or their chats, the request is named on the screen, and it is how a broken site can be switched off. Approved as a default on 2026-12-26.                                                   |
+| The agreement is stored in `chrome.storage.local`, not `sync`             | It is about the data in this browser. A second computer starts with an empty index and should ask again.                                                                                                                      |
+| It carries a version (`CONSENT_VERSION`) and the date                     | When Stowlet reads something new (Gemini, Grok, a new kind of data), raising the version asks everyone again with the new text. The date lets the popup say since when.                                                       |
+| It can be withdrawn from the toolbar popup ("Stop reading my chats")      | Agreement that can only be undone by uninstalling is weak. The brief did not ask for this; it was added because it is small and because the screen can then truthfully say how to turn it off.                                |
+| Withdrawing stops at once and keeps what is stored                        | A running sync is aborted after its current request, and every open panel returns to the first screen. Deleting the data is what uninstalling does; a separate "delete everything" button was not built.                      |
+| Agreement and withdrawal reach every open tab without a reload            | They are written to storage, which every panel already listens to, so agreeing in one tab starts the others.                                                                                                                  |
+| If the agreement cannot be saved, reading does not start                  | Otherwise the next page load would ask again while data had already been read.                                                                                                                                                |
+| Agreement can only be given on the screen, not in the popup               | The popup has no room for the full disclosure, and agreement without it would not be informed.                                                                                                                                |
+
+### What the screen says
+
+It was written in plain words to cover what the brief listed: what Stowlet reads on chatgpt.com and
+claude.ai, that the index stays in this browser, and that the only requests to stowlet.app are the
+licence check and the config file. It also says that Stowlet uses the existing sign-in and never
+sees the password, how to turn it off, and that uninstalling deletes everything.
+
+One detail is in the privacy policy and not on the screen: on chatgpt.com the extension reads a
+short-lived access token and sends it back to chatgpt.com. The screen says "It uses the sign-in you
+already have on the site ... and stores no sign-in details", which is accurate, and the policy
+gives the mechanism. Putting the word "token" on the first screen was judged more alarming than
+informative; this is a judgment Maria may want to revisit with whoever reviews the legal pages.
+
+### What changed on the site
+
+| Page           | Change                                                                                                                                                                                                                                              |
+| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Privacy policy | New sections "Your agreement comes first" and "What the extension reads". The reading section names the ChatGPT access token, the Claude workspace list and cookie, the page address and the sidebar fallback, none of which were mentioned before. |
+| Privacy policy | The storage section now lists notes, the created time, the message count, what the preview is, the date of agreement and the change marker, and says the storage is the extension's own.                                                            |
+| Privacy policy | The short version no longer says the licence key is the only thing sent; it names both requests. The config file's timing is stated as it is, including that it is fetched before agreement.                                                        |
+| Privacy policy | The `storage` permission row and the deletion section mention the agreement and how to stop reading.                                                                                                                                                |
+| Support        | Installing has a step for the first-run screen; the search section says when indexing happens; removing data explains stopping versus uninstalling.                                                                                                 |
+| Landing        | The FAQ answer on reading chats mentions the first screen and the off switch. The Limited Use statement is now on the home page as well.                                                                                                            |
+| Config         | The privacy policy and the terms each have their own "last updated" date, so changing one page no longer re-dates the other.                                                                                                                        |
+
+These close the audit's mismatches M4 to M9, M12, M13 and M15. M1 to M3 were closed by the database
+move and M10, M11 and M14 by the text check.
+
+### Verified by
+
+- Unit tests on the store with a counting adapter: zero calls before agreement, including after
+  Sync, a navigation and a refresh; reading starts on the button and the agreement is saved first;
+  an earlier agreement starts reading at once; withdrawal stops it and giving it back restarts it;
+  a failed save does not start reading; an agreement for an older version does not count.
+- An end-to-end test from a fresh install: the screen shows, the rest of the panel is absent,
+  nothing is stored, "Not now" collapses without agreeing, agreeing in one tab starts a second
+  tab, and "Stop reading my chats" in the popup returns both to the first screen.
+- A screenshot of the screen was taken and looked at.
+- Not verified on the real sites. The demo recorder now presses the button for a profile that has
+  never run Stowlet; that path needs a signed-in profile to try.
+
+### Found along the way
+
+- A site switched off by the remote config still synced on every navigation, because only the Sync
+  button was disabled. Sync now does nothing for a disabled site.
+
+### Open points for Maria
+
+- **Encryption at rest.** The user data FAQ says some user data must be "stored at rest using a
+  strong encryption method such as RSA or AES". The index and the notes are in IndexedDB
+  unencrypted, as Chrome stores every extension's data. Which data that sentence applies to, and
+  whether local browser storage is in its scope, was not settled from the pages. It needs a look
+  before submission.
+- **"Prior to installation".** The disclosure page says a product that handles user data must
+  disclose and obtain consent "prior to installation". Its FAQ then places the disclosure in the
+  product's interface. The store listing and the dashboard's privacy answers are the part that
+  comes before installation; they are written in the last session of step 2 from this section.
+- **The privacy policy is still a draft for legal review.** The facts are now right; the legal
+  wording has not been reviewed.
