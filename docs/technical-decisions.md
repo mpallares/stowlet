@@ -465,3 +465,39 @@ taking it out of the folder.
 **Still to follow.** The landing page's Folders text now says folders are the same on both sites.
 The store listing should lead with it. The three feature stills were not re-captured; they show
 one site and remain accurate.
+
+## 15. The panel follows the page's theme (decided 2026-12-30)
+
+**How it came up.** Maria noticed that when the chat site is light, the panel should be light too,
+and it was not always.
+
+**What was wrong.**
+
+- The panel copied the site's theme only when the site announced it in one known way: a `dark` or
+  `light` class on ChatGPT, a `data-mode` attribute on Claude. In every other case it followed the
+  computer's setting. A light site on a computer in dark mode gave a dark panel.
+- The content script only watched two attributes of `<html>` for changes, and Claude's was not one
+  of them, so a theme switch on Claude showed up only after a reload.
+- One piece of text styled with Tailwind's `dark:` followed the computer's setting even when the
+  rest of the panel followed the site.
+
+**What was chosen.** The panel follows what the page looks like.
+
+| Part                         | Decision                                                                                                                                          | Why                                                                                                                                                                                                                                                                                           |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Detection                    | An adapter answers with what the site says; failing that, `pageColorScheme()` in `adapters/common.ts` judges the page's painted background        | Sites change how they announce their theme without notice. The background is what the user sees, so it cannot disagree with them. It holds no selector, so it serves every site.                                                                                                              |
+| Reading the colour           | The background colour is painted onto a one-pixel canvas and read back                                                                            | Sites write colours in several notations (`rgb`, `oklch` and others). Painting is the one way to read all of them.                                                                                                                                                                            |
+| A page with no background    | Light, unless the page opted into dark rendering and the computer is in dark mode                                                                 | That is what the browser itself paints in that case.                                                                                                                                                                                                                                          |
+| Watching for changes         | Any attribute change on `<html>` or `<body>`, a change of the computer's setting, and a return to the tab, with a second look half a second later | Covers the ways a site switches theme, including following the computer and fading the colours in. No timer runs otherwise. A switch that changes no attribute at all (only a stylesheet) is picked up on the next return to the tab; this was found when the stills script did exactly that. |
+| One switch in the stylesheet | The content script always sets `data-theme` on the panel; the separate "follow the computer" rules were removed, and `dark:` is bound to it       | Three sources of truth had drifted apart. Now the script decides once and the stylesheet obeys.                                                                                                                                                                                               |
+| The popup                    | Unchanged: it follows the computer's setting                                                                                                      | It is part of Chrome's own interface, not of a chat site.                                                                                                                                                                                                                                     |
+
+**Verified by.** An end-to-end test with the computer in dark mode and a light page: the panel is
+light, turns dark when the page does (using an `oklch` colour) and light again, without a reload.
+Not verified on the real sites: which case each one falls into could not be checked without a
+signed-in browser. The fallback is there so the answer does not depend on it.
+
+**Knock-on.** The script that captures the landing-page stills got a dark panel by setting the
+computer's scheme to dark over a white mock page. It now gives the mock page a dark background,
+since that is what the panel follows. The stills were re-captured into a scratch folder to confirm they
+come out dark; the ones in `web/public` were left as they are.

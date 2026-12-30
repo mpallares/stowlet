@@ -122,7 +122,10 @@ the actual file download with an anchor element, so no `downloads` permission.
 ## Decisions made in Phase 1
 
 - Theme detection goes through `VendorAdapter.getColorScheme()` so the content
-  script never reads a vendor's `html` class or attribute itself.
+  script never reads a vendor's `html` class or attribute itself. An adapter answers with what
+  the site says and, failing that, with `pageColorScheme()`, which judges the page's painted
+  background. The content script always sets `data-theme` on the panel's host; the stylesheet
+  has that one switch, and Tailwind's `dark:` is bound to it, not to the OS.
 - Panel is a fixed overlay on the right edge mounted on `body`, not injected into
   ChatGPT's sidebar DOM (which changes often). `getSidebarMount()` stays in the
   contract for a future "docked" mode.
