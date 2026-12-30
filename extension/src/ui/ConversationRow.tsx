@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { VENDOR_NAMES, type VendorId } from '@stowlet/shared';
 import type { ConversationMeta } from '@/db';
 import { keyOf } from '@/store/stowletStore';
 import { useStowlet } from '@/store/context';
@@ -14,14 +15,18 @@ interface Props {
   meta: ConversationMeta;
   /** Shown under the title (search preview or folder name). */
   subtitle?: string | undefined;
-  conversationUrl: (id: string) => string;
+  conversationUrl: ConversationUrl;
 }
+
+/** Where a conversation opens on its own site; null when that site has no adapter. */
+export type ConversationUrl = (vendorId: VendorId, conversationId: string) => string | null;
 
 export function ConversationRow({ meta, subtitle, conversationUrl }: Props) {
   const key = keyOf(meta);
   const folders = useStowlet((s) => s.folders);
   const items = useStowlet((s) => s.items);
   const tags = useStowlet((s) => s.tags);
+  const vendorId = useStowlet((s) => s.vendorId);
   const current = useStowlet((s) => s.currentConversationId);
   const togglePinned = useStowlet((s) => s.togglePinned);
   const moveToFolder = useStowlet((s) => s.moveToFolder);
@@ -42,7 +47,11 @@ export function ConversationRow({ meta, subtitle, conversationUrl }: Props) {
     .map((id) => tags.find((t) => t.id === id))
     .filter((t): t is NonNullable<typeof t> => t !== undefined);
   const hasNote = meta.note.trim() !== '';
-  const isCurrent = current === meta.conversationId;
+  // A folder or tag can hold chats from another site. Those open on that site in a new tab,
+  // and cannot be pinned or exported from here: both need that site's own page.
+  const foreign = meta.vendorId !== vendorId;
+  const url = conversationUrl(meta.vendorId, meta.conversationId);
+  const isCurrent = !foreign && current === meta.conversationId;
   const tagsBadge = can(tier, 'tags') ? undefined : <ProBadge />;
   const notesBadge = can(tier, 'notes') ? undefined : <ProBadge />;
 
@@ -66,9 +75,10 @@ export function ConversationRow({ meta, subtitle, conversationUrl }: Props) {
     >
       <div className="flex cursor-grab items-start gap-1 px-2.5 py-2 active:cursor-grabbing">
         <a
-          href={conversationUrl(meta.conversationId)}
+          href={url ?? undefined}
+          {...(foreign ? { target: '_blank', rel: 'noopener noreferrer' } : {})}
           className="min-w-0 flex-1"
-          title={meta.title}
+          title={foreign ? `${meta.title} (opens on ${VENDOR_NAMES[meta.vendorId]})` : meta.title}
           data-testid="conversation-link"
         >
           <span className="block truncate font-medium">{meta.title || 'Untitled'}</span>
@@ -76,6 +86,14 @@ export function ConversationRow({ meta, subtitle, conversationUrl }: Props) {
             {subtitle ?? meta.preview}
           </span>
           <span className="mt-0.5 flex flex-wrap items-center gap-1 text-[11px] text-(--g-fg-muted)">
+            {foreign && (
+              <span
+                className="inline-flex items-center rounded border border-(--g-border) px-1 font-medium"
+                data-testid="row-site"
+              >
+                {VENDOR_NAMES[meta.vendorId]} ↗
+              </span>
+            )}
             {folder && (
               <span
                 className="inline-flex items-center gap-1 rounded bg-(--g-bg-hover) px-1"
@@ -115,16 +133,18 @@ export function ConversationRow({ meta, subtitle, conversationUrl }: Props) {
           </span>
         </a>
         <div className="flex shrink-0 items-center gap-0.5 opacity-60 group-hover:opacity-100">
-          <button
-            type="button"
-            aria-label={meta.pinned ? 'Unpin' : 'Pin'}
-            aria-pressed={meta.pinned === 1}
-            data-testid="pin-button"
-            onClick={() => void togglePinned(key)}
-            className={`rounded p-1 hover:bg-(--g-bg-hover) ${meta.pinned ? 'text-(--g-accent)' : 'text-(--g-fg-muted)'}`}
-          >
-            <IconPin filled={meta.pinned === 1} />
-          </button>
+          {!foreign && (
+            <button
+              type="button"
+              aria-label={meta.pinned ? 'Unpin' : 'Pin'}
+              aria-pressed={meta.pinned === 1}
+              data-testid="pin-button"
+              onClick={() => void togglePinned(key)}
+              className={`rounded p-1 hover:bg-(--g-bg-hover) ${meta.pinned ? 'text-(--g-accent)' : 'text-(--g-fg-muted)'}`}
+            >
+              <IconPin filled={meta.pinned === 1} />
+            </button>
+          )}
           <Menu
             testId="export-menu"
             trigger={(open) => (
@@ -141,29 +161,33 @@ export function ConversationRow({ meta, subtitle, conversationUrl }: Props) {
           >
             {(close) => (
               <>
-                <MenuLabel>Export</MenuLabel>
-                <MenuItem
-                  testId="export-markdown"
-                  icon={<IconDownload />}
-                  onClick={() => {
-                    void exportConversation(key, 'markdown');
-                    close();
-                  }}
-                >
-                  Markdown
-                </MenuItem>
-                <MenuItem
-                  testId="export-json"
-                  icon={<IconDownload />}
-                  trailing={can(tier, 'json-export') ? undefined : <ProBadge />}
-                  onClick={() => {
-                    void exportConversation(key, 'json');
-                    close();
-                  }}
-                >
-                  JSON
-                </MenuItem>
-                <MenuSeparator />
+                {!foreign && (
+                  <>
+                    <MenuLabel>Export</MenuLabel>
+                    <MenuItem
+                      testId="export-markdown"
+                      icon={<IconDownload />}
+                      onClick={() => {
+                        void exportConversation(key, 'markdown');
+                        close();
+                      }}
+                    >
+                      Markdown
+                    </MenuItem>
+                    <MenuItem
+                      testId="export-json"
+                      icon={<IconDownload />}
+                      trailing={can(tier, 'json-export') ? undefined : <ProBadge />}
+                      onClick={() => {
+                        void exportConversation(key, 'json');
+                        close();
+                      }}
+                    >
+                      JSON
+                    </MenuItem>
+                    <MenuSeparator />
+                  </>
+                )}
                 <MenuLabel>Move to</MenuLabel>
                 <div data-testid="move-select">
                   <MenuItem

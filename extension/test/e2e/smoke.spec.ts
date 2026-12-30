@@ -180,7 +180,8 @@ test('the database lives in the extension, and a second tab follows changes', as
   await expect(page.locator('[data-folder-name="Shared"]')).toBeVisible();
   await expect(other.locator('[data-folder-name="Shared"]')).toBeVisible();
 
-  // A chat filed from another site is counted apart: the list below shows this site's chats.
+  // A folder holds chats from any site. One filed on another site is listed here too, with
+  // that site's name, and opens there in a new tab.
   const folder = page.locator('[data-folder-name="Shared"]');
   const folderId = ((await folder.getAttribute('data-testid')) ?? '').replace('folder-', '');
   await worker.evaluate(
@@ -189,7 +190,23 @@ test('the database lives in the extension, and a second tab follows changes', as
         const open = indexedDB.open('stowlet');
         open.onerror = () => reject(new Error('open failed'));
         open.onsuccess = () => {
-          const tx = open.result.transaction('folder_items', 'readwrite');
+          const tx = open.result.transaction(['folder_items', 'conversations_meta'], 'readwrite');
+          tx.objectStore('conversations_meta').put({
+            id: 'claude:elsewhere',
+            vendorId: 'claude',
+            conversationId: 'elsewhere',
+            title: 'A chat from the other site',
+            createdAt: 1,
+            updatedAt: 1,
+            indexedUpdatedAt: null,
+            messageCount: 0,
+            pinned: 0,
+            pinnedAt: null,
+            tagIds: [],
+            note: '',
+            preview: '',
+            lastSeenAt: 1,
+          });
           tx.objectStore('folder_items').put({
             id: 'claude:elsewhere',
             folderId: id,
@@ -208,8 +225,33 @@ test('the database lives in the extension, and a second tab follows changes', as
     folderId,
   );
   await page.getByTestId('conversation-mock-0001').dragTo(folder.getByTestId('folder-select'));
+  await expect(folder.getByTestId('folder-count')).toHaveText('2');
+
+  await folder.getByTestId('folder-select').click();
+  const rows = page.getByTestId('conversation-list').locator('li[data-conversation-key]');
+  await expect(rows).toHaveCount(2);
+  const own = page.getByTestId('conversation-mock-0001');
+  await expect(own.getByTestId('row-site')).toHaveCount(0);
+  await expect(own.getByTestId('pin-button')).toBeVisible();
+
+  const foreign = page.getByTestId('conversation-elsewhere');
+  await expect(foreign).toContainText('A chat from the other site');
+  await expect(foreign.getByTestId('row-site')).toContainText('Claude');
+  const link = foreign.getByTestId('conversation-link');
+  await expect(link).toHaveAttribute('href', 'https://claude.ai/chat/elsewhere');
+  await expect(link).toHaveAttribute('target', '_blank');
+  // Pinning and exporting need that site's own page, so they are not offered here.
+  await expect(foreign.getByTestId('pin-button')).toHaveCount(0);
+  await foreign.getByTestId('export-button').click();
+  await expect(page.getByTestId('export-markdown')).toHaveCount(0);
+  // It can be taken out of the folder from here.
+  await page.getByTestId('move-unfiled').click();
+  await expect(rows).toHaveCount(1);
   await expect(folder.getByTestId('folder-count')).toHaveText('1');
-  await expect(folder.getByTestId('folder-count-elsewhere')).toHaveText('+1 elsewhere');
+
+  // The other views stay this site's own.
+  await page.getByTestId('view-all').click();
+  await expect(page.getByTestId('conversation-elsewhere')).toHaveCount(0);
 });
 
 test('after the extension is updated, an open tab asks for a reload', async ({ context }) => {

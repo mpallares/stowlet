@@ -68,13 +68,14 @@ export function createLocalData(): DataApi {
 
   return {
     async snapshot(vendorId) {
-      const [folders, items, tags, conversations] = await Promise.all([
+      const [folders, items, tags, conversations, elsewhere] = await Promise.all([
         db.listFolders(),
         db.listItems(),
         db.listTags(),
         db.listConversationMeta(vendorId),
+        db.listKeptElsewhere(vendorId),
       ]);
-      return { folders, items, tags, conversations };
+      return { folders, items, tags, conversations, elsewhere };
     },
 
     createFolder: (input) => db.createFolder(input),

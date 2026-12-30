@@ -14,6 +14,29 @@ export async function listConversationMeta(vendorId?: VendorId): Promise<Convers
   return rows.sort((a, b) => b.updatedAt - a.updatedAt);
 }
 
+/**
+ * Conversations of the other sites that the user has put in a folder or tagged. Folders and
+ * tags are shared between sites, so a panel lists these next to its own site's conversations.
+ */
+export async function listKeptElsewhere(vendorId: VendorId): Promise<ConversationMeta[]> {
+  const db = getDb();
+  const filed = await db.folder_items.where('vendorId').notEqual(vendorId).primaryKeys();
+  const tagIds = await db.tags.toCollection().primaryKeys();
+  const tagged =
+    tagIds.length === 0
+      ? []
+      : await db.conversations_meta
+          .where('tagIds')
+          .anyOf(tagIds)
+          .distinct()
+          .filter((row) => row.vendorId !== vendorId)
+          .primaryKeys();
+  const rows = await db.conversations_meta.bulkGet([...new Set([...filed, ...tagged])]);
+  return rows
+    .filter((row): row is ConversationMeta => row !== undefined)
+    .sort((a, b) => b.updatedAt - a.updatedAt);
+}
+
 export async function getConversationMeta(
   key: ConversationKey,
 ): Promise<ConversationMeta | undefined> {

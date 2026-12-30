@@ -1,4 +1,10 @@
-import type { Conversation, ExportFile, ExportFormat, VendorId } from '@stowlet/shared';
+import {
+  VENDOR_NAMES,
+  type Conversation,
+  type ExportFile,
+  type ExportFormat,
+  type VendorId,
+} from '@stowlet/shared';
 import { exportFilename, MIME } from './filename';
 import { toJson } from './json';
 import { toMarkdown, type ExportExtras } from './markdown';
@@ -8,14 +14,6 @@ export { toJson } from './json';
 export { toMarkdown, type ExportExtras } from './markdown';
 export { buildZip, crc32, type ZipEntry } from './zip';
 export { planFolderExport, uniquePath, zipFilename, type FolderExportEntry } from './folder';
-
-export const VENDOR_NAMES: Record<VendorId, string> = {
-  chatgpt: 'ChatGPT',
-  claude: 'Claude',
-  gemini: 'Gemini',
-  grok: 'Grok',
-  mock: 'Mock',
-};
 
 /** Pure: builds the file for a conversation. Runs in the background worker. */
 export function buildExport(

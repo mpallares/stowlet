@@ -163,10 +163,43 @@ describe('one database for every site', () => {
     const snapshot = await data.snapshot('claude');
     expect(snapshot.conversations.map((c) => c.id)).toEqual(['claude:b']);
     expect(snapshot.items.map((i) => i.id).sort()).toEqual(['claude:b', 'mock:a']);
+    // The other site's chat in the shared folder comes along, so the folder can list it.
+    expect(snapshot.elsewhere.map((c) => c.id)).toEqual(['mock:a']);
 
     // A complete list for one site never removes the other site's conversations.
     expect((await data.syncBegin('mock', [], true)).removed).toBe(1);
     expect((await data.snapshot('claude')).conversations).toHaveLength(1);
+  });
+});
+
+describe('chats kept from other sites', () => {
+  it('lists the ones in a folder or with a tag, and nothing else', async () => {
+    const data = createLocalData();
+    const chats = ['filed', 'tagged', 'both', 'loose'].map((id) => chat(id, 'text'));
+    await data.syncBegin('mock', chats.map(summary), true);
+    await data.syncBegin('claude', [summary(chat('here', 'text'))], true);
+    expect((await data.snapshot('claude')).elsewhere).toEqual([]);
+
+    const folder = await data.createFolder({ name: 'Mixed', limit: null });
+    const tag = await data.createTag('later');
+    await data.addToFolder('mock', 'filed', folder.id);
+    await data.addToFolder('mock', 'both', folder.id);
+    await data.toggleTag('mock:tagged', tag.id);
+    await data.toggleTag('mock:both', tag.id);
+    await data.addToFolder('claude', 'here', folder.id);
+
+    const fromClaude = await data.snapshot('claude');
+    expect(fromClaude.elsewhere.map((c) => c.id).sort()).toEqual([
+      'mock:both',
+      'mock:filed',
+      'mock:tagged',
+    ]);
+    // Seen from the other site it is the mirror image.
+    expect((await data.snapshot('mock')).elsewhere.map((c) => c.id)).toEqual(['claude:here']);
+
+    // Once the other site no longer has a chat, it disappears here too.
+    await data.syncBegin('mock', [summary(chat('tagged', 'text'))], true);
+    expect((await data.snapshot('claude')).elsewhere.map((c) => c.id)).toEqual(['mock:tagged']);
   });
 });
 

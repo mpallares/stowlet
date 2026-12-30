@@ -17,7 +17,6 @@ interface Props {
 export function FolderNode({ folder, depth }: Props) {
   const folders = useStowlet((s) => s.folders);
   const items = useStowlet((s) => s.items);
-  const vendorId = useStowlet((s) => s.vendorId);
   const view = useStowlet((s) => s.view);
   const expanded = useStowlet((s) => s.expanded[folder.id] ?? true);
   const toggleExpanded = useStowlet((s) => s.toggleExpanded);
@@ -38,11 +37,8 @@ export function FolderNode({ folder, depth }: Props) {
 
   const children = childrenOf(folders, folder.id);
   const subtree = descendantIds(folders, folder.id);
-  // Folders are shared between sites, but the list below shows this site's chats only, so
-  // the number counts those and the others are mentioned separately.
-  const filed = items.filter((i) => subtree.has(i.folderId));
-  const count = filed.filter((i) => i.vendorId === vendorId).length;
-  const elsewhere = filed.length - count;
+  // Every chat in the folder, whichever site it is from; the list below shows them all.
+  const count = items.filter((i) => subtree.has(i.folderId)).length;
   const selected = view.kind === 'folder' && view.id === folder.id;
 
   return (
@@ -99,17 +95,8 @@ export function FolderNode({ folder, depth }: Props) {
             Drop here
           </span>
         ) : (
-          <span className="shrink-0 text-[11px] text-(--g-fg-muted)">
-            <span data-testid="folder-count">{count}</span>
-            {elsewhere > 0 && (
-              <span
-                className="ml-1"
-                data-testid="folder-count-elsewhere"
-                title={`${elsewhere} more in this folder from another chat site. Open that site to see them.`}
-              >
-                +{elsewhere} elsewhere
-              </span>
-            )}
+          <span className="text-[11px] text-(--g-fg-muted)" data-testid="folder-count">
+            {count}
           </span>
         )}
         <Menu

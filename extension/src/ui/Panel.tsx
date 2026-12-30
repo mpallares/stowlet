@@ -1,4 +1,5 @@
 import { useStowlet } from '@/store/context';
+import type { ConversationUrl } from './ConversationRow';
 import { ConversationList } from './ConversationList';
 import { FolderTree } from './FolderTree';
 import { IconClose, IconDrawer, IconRefresh } from './icons';
@@ -7,7 +8,8 @@ import { StatusBanner } from './StatusBanner';
 
 interface Props {
   vendorName: string;
-  conversationUrl: (id: string) => string;
+  /** Where a conversation opens on its own site; null when that site has no adapter. */
+  conversationUrl: ConversationUrl;
 }
 
 export function Panel({ vendorName, conversationUrl }: Props) {

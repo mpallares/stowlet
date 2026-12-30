@@ -1,15 +1,16 @@
 import { visibleConversations } from '@/store/stowletStore';
 import { useStowlet } from '@/store/context';
 import { can } from '@/entitlements';
-import { ConversationRow } from './ConversationRow';
+import { ConversationRow, type ConversationUrl } from './ConversationRow';
 
-export function ConversationList({ conversationUrl }: { conversationUrl: (id: string) => string }) {
+export function ConversationList({ conversationUrl }: { conversationUrl: ConversationUrl }) {
   const query = useStowlet((s) => s.query);
   const hits = useStowlet((s) => s.hits);
   const hiddenMatches = useStowlet((s) => s.hiddenMatches);
   const requirePro = useStowlet((s) => s.requirePro);
   const contentSearch = useStowlet((s) => can(s.license.tier, 'content-search'));
   const conversations = useStowlet((s) => s.conversations);
+  const elsewhere = useStowlet((s) => s.elsewhere);
   const view = useStowlet((s) => s.view);
   const items = useStowlet((s) => s.items);
   const folders = useStowlet((s) => s.folders);
@@ -65,7 +66,7 @@ export function ConversationList({ conversationUrl }: { conversationUrl: (id: st
     );
   }
 
-  const rows = visibleConversations({ view, conversations, items, folders });
+  const rows = visibleConversations({ view, conversations, elsewhere, items, folders });
   const title =
     view.kind === 'all'
       ? 'All chats'

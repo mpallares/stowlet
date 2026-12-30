@@ -1,5 +1,6 @@
 import {
   conversationKey,
+  splitConversationKey,
   DEFAULT_LICENSE_STATE,
   type AdapterErrorCode,
   type Conversation,
@@ -80,6 +81,8 @@ export interface StowletState {
   items: FolderItem[];
   tags: Tag[];
   conversations: ConversationMeta[];
+  /** Chats of the other sites that sit in a folder or carry a tag; shown in those views. */
+  elsewhere: ConversationMeta[];
   view: View;
   expanded: Record<string, boolean>;
   query: string;
@@ -188,6 +191,7 @@ export function createStowletStore(deps: StowletDeps): StowletStore {
     /** Tag names and note for a conversation, written into its export. */
     const extrasFor = (key: ConversationKey): ExportExtras => {
       const { conversations, tags } = get();
+      // Only this site's chats can be exported: fetching one needs that site's session.
       const meta = conversations.find((c) => c.id === key);
       if (!meta) return {};
       const names = meta.tagIds
@@ -220,6 +224,7 @@ export function createStowletStore(deps: StowletDeps): StowletStore {
       items: [],
       tags: [],
       conversations: [],
+      elsewhere: [],
       view: { kind: 'all' },
       expanded: {},
       query: '',
@@ -285,8 +290,9 @@ export function createStowletStore(deps: StowletDeps): StowletStore {
       },
 
       async refresh() {
-        const { folders, items, tags, conversations } = await data.snapshot(adapter.id);
+        const { folders, items, tags, conversations, elsewhere } = await data.snapshot(adapter.id);
         set({
+          elsewhere,
           folders,
           items,
           tags,
@@ -359,8 +365,9 @@ export function createStowletStore(deps: StowletDeps): StowletStore {
           if (folderId === null) {
             await data.removeFromFolder(key);
           } else {
-            const conversationId = key.slice(adapter.id.length + 1);
-            await data.addToFolder(adapter.id, conversationId, folderId);
+            // The chat may belong to another site: a folder holds chats from any of them.
+            const { vendorId, conversationId } = splitConversationKey(key);
+            await data.addToFolder(vendorId, conversationId, folderId);
           }
           await get().refresh();
         }),
@@ -542,11 +549,14 @@ export function descendantIds(folders: Folder[], id: string): Set<string> {
   return out;
 }
 
-/** Conversations visible under the current view, newest first. */
+/**
+ * Conversations visible under the current view, newest first. All chats, Pinned and Unfiled are
+ * this site's. A folder or a tag also lists what it holds from other sites, after this site's.
+ */
 export function visibleConversations(
-  state: Pick<StowletState, 'view' | 'conversations' | 'items' | 'folders'>,
+  state: Pick<StowletState, 'view' | 'conversations' | 'elsewhere' | 'items' | 'folders'>,
 ): ConversationMeta[] {
-  const { view, conversations, items, folders } = state;
+  const { view, conversations, elsewhere, items, folders } = state;
   const folderOf = new Map(items.map((i) => [i.id, i.folderId]));
   switch (view.kind) {
     case 'all':
@@ -557,12 +567,12 @@ export function visibleConversations(
       return conversations.filter((c) => !folderOf.has(c.id));
     case 'folder': {
       const ids = descendantIds(folders, view.id);
-      return conversations.filter((c) => {
+      return [...conversations, ...elsewhere].filter((c) => {
         const fid = folderOf.get(c.id);
         return fid !== undefined && ids.has(fid);
       });
     }
     case 'tag':
-      return conversations.filter((c) => c.tagIds.includes(view.id));
+      return [...conversations, ...elsewhere].filter((c) => c.tagIds.includes(view.id));
   }
 }

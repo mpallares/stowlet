@@ -5,11 +5,13 @@ import type { SearchHit } from '@/lib/search/SearchIndex';
 /** Everything the panel shows, read in one round trip. */
 export interface Snapshot {
   folders: Folder[];
-  /** Folder membership for every site, so folder counts include the other site's chats. */
+  /** Folder membership for every site: a folder holds chats from any of them. */
   items: FolderItem[];
   tags: Tag[];
   /** Conversations of the requested site only. */
   conversations: ConversationMeta[];
+  /** Conversations of the other sites that sit in a folder or carry a tag. */
+  elsewhere: ConversationMeta[];
 }
 
 /**

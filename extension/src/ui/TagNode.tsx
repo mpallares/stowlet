@@ -10,11 +10,13 @@ export function TagNode({ tag }: { tag: Tag }) {
   const view = useStowlet((s) => s.view);
   const setView = useStowlet((s) => s.setView);
   const conversations = useStowlet((s) => s.conversations);
+  const elsewhere = useStowlet((s) => s.elsewhere);
   const renameTag = useStowlet((s) => s.renameTag);
   const deleteTag = useStowlet((s) => s.deleteTag);
   const [renaming, setRenaming] = useState(false);
 
-  const count = conversations.filter((c) => c.tagIds.includes(tag.id)).length;
+  // Tags are shared between sites, like folders.
+  const count = [...conversations, ...elsewhere].filter((c) => c.tagIds.includes(tag.id)).length;
   const selected = view.kind === 'tag' && view.id === tag.id;
 
   return (

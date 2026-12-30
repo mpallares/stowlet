@@ -2,7 +2,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { browser } from 'wxt/browser';
 import { defineContentScript } from 'wxt/utils/define-content-script';
 import { createShadowRootUi } from 'wxt/utils/content-script-ui/shadow-root';
-import { resolveAdapter } from '@/adapters/registry';
+import { conversationUrlFor, resolveAdapter } from '@/adapters/registry';
 import type { VendorAdapter } from '@stowlet/shared';
 import { changedByAnotherClient, DATA_CHANGED_KEY } from '@/data/changes';
 import { createRemoteData } from '@/data/rpc';
@@ -84,10 +84,7 @@ export default defineContentScript({
         const root = createRoot(container);
         root.render(
           <StoreProvider value={store}>
-            <Panel
-              vendorName={adapter.displayName}
-              conversationUrl={(id) => adapter.conversationUrl(id)}
-            />
+            <Panel vendorName={adapter.displayName} conversationUrl={conversationUrlFor} />
           </StoreProvider>,
         );
         return root;
