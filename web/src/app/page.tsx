@@ -78,7 +78,7 @@ const features = [
     title: 'Folders',
     icon: 'folder' as IconName,
     lead: 'Put chats where you can find them again.',
-    how: 'A panel on the right edge of ChatGPT and Claude. Create folders, give them a colour, drag chats in, pin the ones you keep coming back to. Pro adds tags and a private note on any chat. Everything is saved in your browser and survives reloads.',
+    how: 'A panel on the right edge of ChatGPT and Claude. Create folders, give them a colour, drag chats in, pin the ones you keep coming back to. Folders are the same on both sites, so one folder can hold chats from ChatGPT and from Claude. Pro adds tags and a private note on any chat. Everything is saved in your browser and survives reloads.',
     image: { src: '/feature-folders.webp', width: 720, height: 582 },
   },
   {
