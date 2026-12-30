@@ -37,13 +37,14 @@ export default function SupportPage() {
           Chrome shows the two sites the extension can access, chatgpt.com and claude.ai. Accept.
         </li>
         <li>
-          Open or reload chatgpt.com or claude.ai. A small drawer tab appears on the right edge;
-          click it to open the panel.
+          Open or reload chatgpt.com or claude.ai. The {SITE_NAME} panel opens on the right edge.
+          Its close button collapses it to a small drawer tab; click the tab to open it again.
         </li>
       </ol>
       <p>
-        Stowlet works in Chrome and in Chromium-based browsers that install from the Chrome Web
-        Store (Edge, Brave, Arc, Vivaldi). Firefox and Safari are not supported.
+        {SITE_NAME} is built and tested for Chrome. Other Chromium-based browsers that install from
+        the Chrome Web Store may work but have not been tested. Firefox and Safari are not
+        supported.
       </p>
 
       <h2>Finding and entering your license key</h2>
@@ -89,7 +90,7 @@ export default function SupportPage() {
           <strong>Report</strong>: if the newest version still shows the notice, email{' '}
           <a href={mailto(`${SITE_NAME} needs an update`)}>{SUPPORT_EMAIL}</a> with the site name,
           the extension version (shown on <code>chrome://extensions</code>) and what the panel says.
-          A fix usually ships within a few days.
+          We fix these as a priority.
         </li>
       </ol>
       <p>
@@ -101,19 +102,21 @@ export default function SupportPage() {
       <h2>Export formats</h2>
       <ul>
         <li>
-          <strong>Markdown (.md)</strong>: a heading with the title and date, then each message with
-          the speaker in bold. Pastes cleanly into Obsidian, Notion or any editor.
+          <strong>Markdown (.md)</strong>: the title as a heading, a short list with the source,
+          dates, message count and your tags, your note if there is one, then each message under a
+          heading naming the speaker. Pastes cleanly into Obsidian, Notion or any editor.
         </li>
         <li>
-          <strong>JSON (.json)</strong>: the title, vendor, timestamps and an array of messages with{' '}
-          <code>role</code>, <code>text</code> and <code>createdAt</code>. For scripts and backups.
-          Pro only.
+          <strong>JSON (.json)</strong>: the export date, the source, your tags and note, and the
+          conversation with its title, timestamps and an array of messages, each with{' '}
+          <code>role</code>, <code>text</code> and <code>ts</code> (the time in milliseconds). For
+          scripts and backups. Pro only.
         </li>
       </ul>
       <p>
-        Files go to your normal Chrome downloads folder. The file name is the chat title, shortened
-        and made safe for file systems. Free exports one chat at a time as Markdown; bulk export of
-        a whole folder is a Pro feature.
+        Files go to your normal Chrome downloads folder. The file name is the export date followed
+        by the chat title, shortened and made safe for file systems. Free exports one chat at a time
+        as Markdown; bulk export of a whole folder is a Pro feature.
       </p>
 
       <h2>Search</h2>
@@ -144,7 +147,8 @@ export default function SupportPage() {
       <h2>Removing your data</h2>
       <p>
         Uninstall the extension from <code>chrome://extensions</code>. Chrome deletes the folders,
-        index and settings with it. There is nothing to delete on our side.
+        index and settings with it. If you bought a license, we also hold a license record; email us
+        to have it deleted, as the <a href="/privacy">privacy policy</a> describes.
       </p>
 
       <h2>Contact</h2>

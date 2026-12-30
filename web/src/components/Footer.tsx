@@ -39,8 +39,8 @@ export function Footer() {
               {SITE_NAME}
             </Link>
             <p className="mt-3 max-w-xs text-sm leading-6 text-neutral-600 dark:text-neutral-400">
-              {TAGLINE} Folders, search and export for ChatGPT and Claude, with nothing leaving your
-              browser.
+              {TAGLINE} Folders, search and export for ChatGPT and Claude. Your chats never leave
+              your browser.
             </p>
           </div>
           {groups.map((g) => (

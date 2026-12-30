@@ -65,7 +65,7 @@ function paidPlans(
       name: 'Pro lifetime',
       period: 'once',
       items: [
-        'Everything in Pro, forever',
+        'Everything in Pro, with no renewal',
         'All current and future assistants',
         'All future updates',
         'Pay once',

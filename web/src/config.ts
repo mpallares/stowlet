@@ -52,9 +52,6 @@ export const PRICE_LIFETIME = '$99';
 /** Founding price for the first FOUNDING_SEATS lifetime licenses. Set to null once they are gone. */
 export const PRICE_LIFETIME_FOUNDING: string | null = '$79';
 export const FOUNDING_SEATS = 300;
-/** Teams plan (Phase 2). Shown as "coming" with a notify link until it exists. */
-export const PRICE_TEAMS_SEAT = '$8';
-export const TEAMS_MIN_SEATS = 3;
 
 /** Where support, privacy and refund requests go. */
 export const SUPPORT_EMAIL = 'hello@stowlet.app';

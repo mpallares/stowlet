@@ -17,11 +17,9 @@ import {
   PRICE_LIFETIME,
   PRICE_LIFETIME_FOUNDING,
   PRICE_MONTHLY,
-  PRICE_TEAMS_SEAT,
   SITE_NAME,
   SITE_URL,
   TAGLINE,
-  TEAMS_MIN_SEATS,
   mailto,
 } from '@/config';
 import { paddleSettings } from '@/lib/paddle';
@@ -106,7 +104,7 @@ const faq: FaqItem[] = [
   },
   {
     q: 'What leaves my browser?',
-    a: 'Two things only: a license-key check when you enter a key, and a small configuration file the extension downloads from this site that tells it which chat apps are supported. Neither contains chat content.',
+    a: 'Two things only: a check of your license key, when you enter it and about once a day afterwards, and a small configuration file the extension downloads from this site that tells it which chat apps are supported. Neither contains chat content.',
   },
   {
     q: 'Which apps are supported?',
@@ -145,9 +143,9 @@ const steps = [
     body: 'Titles and messages go into an IndexedDB database in your Chrome profile. Only chats that changed are re-read.',
   },
   {
-    title: 'Sends nothing anywhere',
+    title: 'Sends your chats nowhere',
     icon: 'shield' as IconName,
-    body: 'Folders, pins and exports never leave your computer. The only outbound request is a license-key check, if you enter one.',
+    body: 'Folders, pins and exports never leave your computer. Only two requests reach us: a small configuration file, and a check of your license key if you enter one.',
   },
 ];
 
@@ -231,8 +229,8 @@ export default function Home() {
             {TAGLINE}
           </h1>
           <p className="rise rise-3 mt-6 max-w-xl text-lg leading-8 text-pretty text-neutral-600 dark:text-neutral-400">
-            Folders, full-text search and export for your AI conversations. Everything stays in your
-            browser.
+            Folders, full-text search and export for your AI conversations. Your chats never leave
+            your browser.
           </p>
           <div className="rise rise-4 mt-8 flex flex-wrap items-center justify-center gap-3">
             <ButtonLink href={CHROME_WEB_STORE_URL} external size="lg">
@@ -247,7 +245,7 @@ export default function Home() {
             {[
               `Free for ${FREE_FOLDER_LIMIT} folders`,
               'No account',
-              'Nothing leaves your browser',
+              'Chats never leave your browser',
             ].map((t) => (
               <li key={t} className="inline-flex items-center gap-1.5">
                 <Icon name="check" className="h-3.5 w-3.5 text-emerald-500" />
@@ -311,7 +309,7 @@ export default function Home() {
                 aria-hidden="true"
               />
               {s.label}
-              {!s.live && <span className="text-xs">soon</span>}
+              {!s.live && <span className="text-xs">planned</span>}
             </span>
           ))}
         </Container>
@@ -391,8 +389,8 @@ export default function Home() {
               <div>
                 <h3 className="text-lg font-semibold">The same panel on Claude</h3>
                 <p className="mt-3 leading-7 text-neutral-600 dark:text-neutral-400">
-                  Folders, search and export work the same way on claude.ai. Your folders are kept
-                  per site, and nothing is shared between the two.
+                  Folders, search and export work the same way on claude.ai, and your folders and
+                  tags are the same on both sites.
                 </p>
               </div>
               <img
@@ -438,7 +436,7 @@ export default function Home() {
                 {[
                   'No account, no analytics, no telemetry.',
                   'Permission on chatgpt.com and claude.ai only. Never every site.',
-                  'The one outbound request is a license-key check, and it carries the key.',
+                  'Two requests reach us: a configuration file, and a license-key check that carries only the key.',
                   'Uninstall and everything it stored is gone.',
                 ].map((t) => (
                   <li key={t} className="flex gap-3 text-neutral-200">
@@ -459,7 +457,7 @@ export default function Home() {
         <Container>
           <Eyebrow>Pricing</Eyebrow>
           <h2 className="mt-2 text-3xl font-semibold tracking-tight text-balance">
-            Start free. Pay once if you like it.
+            Start free. Upgrade if you like it.
           </h2>
           <p className="mt-2 text-neutral-600 dark:text-neutral-400">
             One license key works on every Chrome profile you use. Prices are shown for your
@@ -475,8 +473,7 @@ export default function Home() {
                 </span>
               </h3>
               <p className="mt-1 text-sm leading-6 text-neutral-600 dark:text-neutral-400">
-                {PRICE_TEAMS_SEAT} per seat per month, billed annually, {TEAMS_MIN_SEATS}-seat
-                minimum. Shared folders, a shared prompt library and admin export.
+                A plan for teams is planned. Nothing about it is decided yet, including the price.
               </p>
             </div>
             {/* TODO: replace the mailto with a waitlist form once there is a backend. */}
