@@ -1,0 +1,360 @@
+# Stowlet technical decisions
+
+What was chosen, and why. Written 2026-12-26 against commit `ee637b9`.
+
+Each reason is marked with where it comes from:
+
+- **Recorded**: the reason is written down in `CLAUDE.md`, `README.md` or a code comment.
+- **Inferred**: nobody wrote the reason down. What follows is my reading of the code, and you
+  should correct it where your actual reason was different.
+- **Claude**: a library Claude recommended when the project was set up. The reasoning is in
+  section 10.
+- **Maria**: your decision, with the reason you gave.
+
+The launch audit (`docs/launch-audit.md`) put three decisions under review. Section 9 records what
+became of each, and section 11 the decisions made before step 2.
+
+## 1. Product shape
+
+| Decision                                                                           | Why                                                                                                                                                                                                  | Source   |
+| ---------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
+| A browser extension, not a web app or desktop app                                  | The chats can only be read with the user's own signed-in session on the chat site. An extension is the only thing that can do that without the user handing over credentials or exporting files.     | Inferred |
+| Local-first: chat content never leaves the browser                                 | It is the product's main promise and the main reason to trust an extension that reads private conversations. It also means there is no server holding chat data to secure, pay for or be liable for. | Recorded |
+| No analytics, telemetry, crash reporting or remotely hosted code                   | Same promise. It also keeps the store's data-use declarations short and true.                                                                                                                        | Recorded |
+| No user accounts. The licence key is the only credential.                          | Nothing to sign up for, no passwords to store, and the site holds the least personal data possible: one key and one email per buyer.                                                                 | Recorded |
+| Manifest V3                                                                        | Required for new Chrome Web Store items.                                                                                                                                                             | Inferred |
+| Permissions: `storage` plus `https://chatgpt.com/*` and `https://claude.ai/*` only | The narrowest set that works. Never `<all_urls>`. CI fails the build if any other host appears in the manifest.                                                                                      | Recorded |
+| Exports download through an anchor element in the page                             | Avoids the `downloads` permission.                                                                                                                                                                   | Recorded |
+
+## 2. Code layout and tooling
+
+| Decision                                                                 | Why                                                                                                                                                                | Source   |
+| ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------- |
+| pnpm workspace with `extension/`, `shared/`, `web/`                      | The extension and the site share types (licence state, remote config, the URLs between them), so one repo keeps both sides of each contract in step.               | Inferred |
+| WXT as the extension framework                                           | Generates the manifest from the entrypoints, builds on Vite, provides `createShadowRootUi`, and can build for Edge from the same code. See section 10.             | Claude   |
+| React 19, TypeScript strict, Tailwind 4                                  | Typed UI with small components. Strict mode, no `any` and no non-null assertions, because the adapters parse untrusted data from sites that change without notice. | Inferred |
+| Panel UI inside a shadow root                                            | The chat site's CSS cannot restyle the panel and the panel's CSS cannot leak into the site.                                                                        | Recorded |
+| Zustand, as a vanilla store plus a selector hook                         | One store owns all side effects, so components stay simple and the store can be tested without rendering anything.                                                 | Recorded |
+| TypeScript pinned to 5.9                                                 | typescript-eslint does not support 7.x yet.                                                                                                                        | Recorded |
+| WXT `experimental.escapeUnicode` on                                      | Without it Chrome rejects the built content script as "isn't UTF-8 encoded" and silently skips the extension.                                                      | Recorded |
+| Prettier for everything, ESLint flat config at the root                  | One formatter, no style debates.                                                                                                                                   | Recorded |
+| Vitest with `fake-indexeddb`; Playwright with the unpacked extension     | Unit tests cover the data layer and parsers without a browser. End-to-end tests need a real Chromium because extensions cannot be simulated.                       | Recorded |
+| Playwright uses `channel: 'chromium'`                                    | Branded Chrome removed `--load-extension`.                                                                                                                         | Recorded |
+| A separate e2e build (`STOWLET_E2E=1`) with a localhost match and a mock | Tests must not depend on live chat sites or on stowlet.app. The production manifest never contains the localhost match; CI asserts it.                             | Recorded |
+
+## 3. Talking to the chat sites
+
+| Decision                                                                                   | Why                                                                                                                                                                                        | Source   |
+| ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------- |
+| **Adapters are the only place selectors and endpoints live**                               | ChatGPT and Claude change without warning. When one does, exactly one folder needs fixing, and adding Gemini or Grok means writing one new adapter without touching UI, store or database. | Recorded |
+| Read the sites' own web endpoints rather than scraping the page                            | The endpoints return every chat with full text and dates. The page shows only what is scrolled into view, and its markup changes more often.                                               | Inferred |
+| The sidebar of the page is a read-only fallback for the chat list                          | If an endpoint changes, the panel still shows something instead of going blank.                                                                                                            | Recorded |
+| Requests are made from the content script, same-origin, with the user's cookies            | The browser attaches the session by itself, so Stowlet never stores a credential. No extra permission is needed.                                                                           | Inferred |
+| ChatGPT: read the access token from the session endpoint, keep it in memory for 10 minutes | ChatGPT's endpoints require a bearer token as well as cookies. Keeping it only in memory means it is never written to disk.                                                                | Inferred |
+| Claude: pick the organisation from the `lastActiveOrg` cookie, else the first chat-capable | Claude's chats belong to an organisation. The cookie says which one the user is looking at.                                                                                                | Recorded |
+| Every adapter call returns a result object and never throws                                | A site change must degrade to a banner, not crash the panel. Unexpected shape becomes `needs-update`; 401 and 403 become `unauthenticated`.                                                | Recorded |
+| Parsers are pure functions that take `unknown` and return `null` on a surprise             | They can be tested against captured responses with no browser, and they cannot be fooled into trusting a changed payload.                                                                  | Recorded |
+| Real captures are git-ignored fixtures                                                     | They contain real chats. The parser tests run when the files are present.                                                                                                                  | Recorded |
+| `listConversations()` returns `{ items, complete }`; only a complete list may delete       | Deleting local records because a partial list did not mention a chat would destroy the user's filing.                                                                                      | Recorded |
+| Navigation is detected by polling the URL every 500 ms, plus `popstate`                    | A content script cannot hook the page's `history.pushState`.                                                                                                                               | Recorded |
+| Theme comes through `getColorScheme()` on the adapter                                      | How each site marks dark mode is vendor knowledge, so it belongs in the adapter.                                                                                                           | Recorded |
+| The panel is a fixed overlay on the right edge, not injected into the site's sidebar       | The sidebar markup changes often. `getSidebarMount()` stays in the contract for a later docked mode.                                                                                       | Recorded |
+| **Under review.** Indexing: 2 requests at a time, 200 chats per run, 1,000 listed, no wait | The 200 cap is commented "to stay polite". There is no back-off, no handling of 429, and histories over 1,000 chats are cut off silently. See audit answer 5.                              | Recorded |
+
+## 4. Storage and search in the extension
+
+| Decision                                                                                                                                       | Why                                                                                                                                                                      | Source   |
+| ---------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------- |
+| Dexie over raw IndexedDB                                                                                                                       | Versioned schema upgrades, transactions and the compound and multi-entry indexes the schema uses, and it runs in a background worker. See section 10.                    | Claude   |
+| Conversation keys are `${vendorId}:${conversationId}` everywhere                                                                               | One key format works across sites and can never collide between them.                                                                                                    | Recorded |
+| A chat lives in at most one folder                                                                                                             | Folders behave like a filing cabinet: moving is unambiguous. Tags cover the "belongs to several things" case.                                                            | Recorded |
+| Tags and the note are fields on the chat's metadata row                                                                                        | They survive re-sync because sync merges into the existing row instead of replacing it.                                                                                  | Recorded |
+| MiniSearch for search, serialised into one Dexie row                                                                                           | Small, no dependencies, prefix and fuzzy matching, and documents can be added and removed one at a time. Its fit for very large histories is unmeasured. See section 10. | Claude   |
+| The index stores only title and vendor; message text is indexed but not stored                                                                 | Keeps the stored index smaller and avoids a second readable copy of every chat. The cost: a result cannot show the matching sentence.                                    | Recorded |
+| Only chats whose `updatedAt` moved are fetched again                                                                                           | Keeps requests to the chat sites low after the first index.                                                                                                              | Recorded |
+| Content is indexed for everyone; the free plan only hides content matches                                                                      | Upgrading is instant, and the "N more matches inside your chats" line shows a free user what Pro would find.                                                             | Recorded |
+| Licence in `chrome.storage.sync`; small caches in `chrome.storage.local`                                                                       | The key follows the user's Chrome profile to their other computers. Caches are per-machine.                                                                              | Recorded |
+| The database and the search index live in the extension's own storage; only the background worker opens them                                   | Decided 2026-12-26, replacing the original layout where the content script opened the database inside each chat site's storage. See section 9.1.                         | Maria    |
+| A chat is marked as indexed in the same transaction that saves the index holding it; the index is saved every 25 chats and at the end of a run | An interrupted run can then only leave chats to fetch again, never chats that are silently missing from search. See section 9.2.                                         | Claude   |
+
+## 5. Background worker and messaging
+
+| Decision                                                                   | Why                                                                                                                                                     | Source   |
+| -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
+| Typed request and response pairs in `shared/src/types/messages.ts`         | The content script, popup and background cannot drift apart without a type error.                                                                       | Recorded |
+| The background owns licence state, the remote-config cache and export jobs | These are the things shared by every tab and the popup. Requests to stowlet.app from here need no host permission, because the site sends CORS headers. | Recorded |
+| Folder export runs in the content script with a hand-written zip writer    | It needs the adapter to fetch each chat. The zip writer stores entries uncompressed, which is enough for text and avoids a dependency.                  | Recorded |
+| Logs carry codes and counts only, never chat text, titles or keys          | A log line pasted into a support email must not leak a conversation.                                                                                    | Recorded |
+
+## 6. Remote config
+
+| Decision                                                     | Why                                                                                                                                             | Source   |
+| ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
+| A static JSON file on stowlet.app with per-site on/off flags | If a chat site changes in a way that makes Stowlet misbehave, the site can be switched off within hours instead of waiting for a store review.  | Inferred |
+| Data only, never code; validated field by field              | Remote code is not allowed in the store, and a validated whitelist means a compromised file can do no more than switch a site off or show text. | Recorded |
+| 5-second timeout, 6-hour cache, bundled default when offline | The panel must never wait on, or depend on, stowlet.app being up.                                                                               | Recorded |
+| The notice is plain text, cut to 500 characters              | A way to tell users about an outage without shipping an update, with no way to inject markup.                                                   | Recorded |
+
+## 7. Plans and licensing
+
+| Decision                                                                                  | Why                                                                                                                                             | Source   |
+| ----------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
+| Plan rules live only in `entitlements.ts` (`can()`, `limits()`)                           | Changing what Free includes is one edit, and no component can disagree with another about a limit.                                              | Recorded |
+| The folder cap is also enforced in the data layer (`FolderLimitError`)                    | The limit holds even if a UI path forgets to check.                                                                                             | Recorded |
+| The extension sends the key and nothing else to the licence service                       | The licence check is the only personal data that leaves the browser, so it is kept to the minimum that can work.                                | Recorded |
+| Re-check a stored key once it is a day old                                                | An ended or refunded subscription stops unlocking Pro within about a day.                                                                       | Recorded |
+| Offline, a timeout or a 5xx keeps the last confirmed plan; a new unchecked key gives none | A paying user must not lose Pro because the site was down, and an unverified key must not grant it.                                             | Recorded |
+| `license:get` answers from storage at once and re-checks afterwards                       | The panel never waits on the network. Open panels pick up the result through `storage.onChanged`.                                               | Recorded |
+| Plans are enforced in the extension, not on a server                                      | There is no server in the product path. A determined user could bypass this; the trade is accepted in exchange for keeping all chat data local. | Inferred |
+
+## 8. Website, payments and the licence service
+
+| Decision                                                                                | Why                                                                                                                                                                                       | Source   |
+| --------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
+| Next.js: pages prerendered, `/api` routes on the server                                 | The marketing pages are static and fast; only the webhook, licence check, key claim and portal need a server.                                                                             | Recorded |
+| Every external value is a constant in `web/src/config.ts`                               | Prices, URLs and names change in one place.                                                                                                                                               | Recorded |
+| Paddle as merchant of record                                                            | Chosen over Stripe because the seller will be established outside the EU. As merchant of record Paddle is the legal seller, so it also handles sales tax and VAT, invoices and card data. | Maria    |
+| Prices shown are Paddle's own localized totals, used verbatim                           | No price arithmetic on the site, so the page can never show a different amount from the checkout.                                                                                         | Recorded |
+| The build fails without a Paddle environment and matching token; there is no default    | A deployment can never talk to the wrong Paddle account by accident.                                                                                                                      | Recorded |
+| Secrets are read only through `web/src/server/env.ts`, never named `NEXT_PUBLIC_`       | A secret can never be bundled into the browser.                                                                                                                                           | Recorded |
+| The webhook verifies the signature on the raw body                                      | Re-serialised JSON would not match Paddle's signature.                                                                                                                                    | Recorded |
+| Every write is an upsert keyed on the Paddle ID and guarded by `event_at`               | Paddle delivers events more than once and out of order. This makes every handler safe to repeat and stops an old event overwriting a newer one.                                           | Recorded |
+| Only a fully processed event answers 2xx                                                | Anything else makes Paddle redeliver, which is the retry mechanism.                                                                                                                       | Recorded |
+| Postgres mirrors Paddle; the licence check reads only the mirror                        | The check is fast and keeps working when Paddle's API is slow or down.                                                                                                                    | Recorded |
+| Postgres on Neon, accessed through Drizzle, schema changes as committed migrations      | Typed queries, and the schema history is in the repo. Applied migrations are never edited.                                                                                                | Recorded |
+| Queries take a `Db`; tests run them on in-process PGlite built from the real migrations | The tests exercise the real SQL and the real schema with no database server.                                                                                                              | Recorded |
+| Timestamps are strings end to end                                                       | Keeps Paddle's microsecond precision, which the `event_at` ordering depends on.                                                                                                           | Recorded |
+| Access rules live only in `server/billing/access.ts`                                    | One place decides who gets Pro: active, trialing and past due do; paused and cancelled do not; a scheduled change never revokes; lifetime does.                                           | Recorded |
+| An approved full refund or chargeback takes back what that payment bought               | A refunded purchase must stop unlocking Pro, and the subscription is cancelled so it does not bill again.                                                                                 | Recorded |
+| One licence key per Paddle customer; it also opens the billing portal                   | No accounts. The same key the customer already has is enough to manage or cancel.                                                                                                         | Recorded |
+| The key is 125 random bits in Crockford base32                                          | Unguessable, and the alphabet has no letters that are confused when typed.                                                                                                                | Recorded |
+| The welcome page can show the key only for a short time after the purchase              | An old transaction ID must not be a permanent way to read someone's key.                                                                                                                  | Recorded |
+| Server logs carry codes and Paddle IDs, never an email or a key                         | Logs are kept by the host and should hold nothing personal.                                                                                                                               | Recorded |
+| Paddle.js is the only third-party script and loads on the home page only                | The privacy page can say exactly that. The two are kept in step.                                                                                                                          | Recorded |
+| The site is always dark, loads no fonts, sets no cookies                                | The demo video and stills are dark, so one palette is enough. No fonts and no cookies means nothing to disclose or consent to.                                                            | Recorded |
+| The demo video and stills are produced by scripts                                       | Every run is identical, and the stills use sample chats from the mock page, never real ones.                                                                                              | Recorded |
+
+## 9. Decisions that were under review
+
+### 9.1 Where the database lives (decided 2026-12-26: the extension's own storage)
+
+**How it was.** `createStowletStore` ran inside the content script and called Dexie directly. A
+content script shares the storage of the page it is injected into, so the `stowlet` database was
+created inside chatgpt.com's IndexedDB and, separately, inside claude.ai's. The extension's own
+storage held no database at all. No commit or note recorded this as a choice; it followed from
+where the store was first wired up (2026-10-08).
+
+**What "the extension's own storage" means.** Every extension has its own origin,
+`chrome-extension://<id>`, with its own IndexedDB. Only the extension's own contexts can open it:
+the background worker and the popup. A content script cannot.
+
+**Why it was moved.**
+
+|                                            | In the chat sites' storage (before)                 | In the extension's storage (now)     |
+| ------------------------------------------ | --------------------------------------------------- | ------------------------------------ |
+| Uninstalling Stowlet                       | Data stayed behind on both sites                    | Chrome deletes it                    |
+| User clears a chat site's cookies and data | That site's folders, notes and index were deleted   | Nothing is lost                      |
+| Who can open the database                  | The chat site's own scripts, and Stowlet            | Only Stowlet                         |
+| Folders and tags across ChatGPT and Claude | Two separate sets                                   | One set                              |
+| Two tabs open                              | Each saved its own copy of the index; the later won | One owner, so nothing is overwritten |
+| The popup can read the data                | No                                                  | Yes                                  |
+| What the privacy policy and site say       | Wrong in three places                               | True as written                      |
+| Reads and writes                           | Direct                                              | One message hop to the background    |
+
+It was done before the first release on purpose: nobody had Stowlet installed, so no data had to
+be migrated. After launch the same move would need a migration run separately on each chat site.
+Backup, clips, saved prompts and "use a past chat in a new one" all need one database both sites
+see.
+
+**How it is built.**
+
+- `extension/src/data/api.ts` defines `DataApi`, the data layer as the panel sees it.
+- `data/local.ts` implements it with Dexie and the MiniSearch index. One instance lives in the
+  background worker. The `db/` modules are unchanged apart from two additions.
+- `data/rpc.ts` carries calls over one message type, `data:call`. The interface is typed once and
+  both ends are checked against it, instead of one message type per method.
+- The adapter and the sync loop stay in the page, because only there can requests reach the chat
+  site with the user's session. The loop hands each fetched chat to the data layer.
+- Chrome stops an idle background worker, which drops the in-memory index. It is reloaded from the
+  database when a search or sync next needs it.
+- After a change to folders, tags, pins or notes the background writes a small marker (a timestamp
+  and which panel caused it, no user data) to `chrome.storage.local`. Other open panels already
+  listen for storage changes and re-read. This needed no new permission.
+- Only error messages the data layer raises itself cross from background to page. A database
+  error's own message can quote stored values, so it is replaced with a generic one.
+- Values that cross must survive JSON. The Pro folder limit was `Infinity`, which JSON turns into
+  `null`; "no limit" is now `null` explicitly.
+
+**Alternatives not chosen.** An offscreen document needs a new permission and is not meant as a
+long-lived data host. An extension page in an iframe inside the chat site would avoid waking the
+worker, but how Chrome's storage partitioning treats it was not verified.
+
+**Known cost, not yet measured.** Reloading a large index each time the worker wakes. The
+measurement is planned for the indexing session (section 11, item 3).
+
+### 9.2 When the index is saved (fixed with the move)
+
+Before, each chat was marked as indexed when it was fetched, but the index was written once at the
+end of the run. Closing the tab mid-run left chats marked as indexed that were in no saved index,
+and they were never fetched again.
+
+Now `commitIndex` (`db/searchIndex.ts`) writes the index and the markers of the chats it holds in
+one transaction, every 25 chats and at the end of a run. If the stored index is missing or
+unreadable, every marker is cleared so the next sync fetches everything again. The rule is that a
+marker may never claim more than the saved index contains.
+
+### 9.3 Indexing pace (still open)
+
+No waiting, no back-off and a silent 1,000-chat ceiling. Planned for the indexing session: one
+request at a time with a short pause, back-off on 429 and 5xx, no ceiling, progress over the whole
+history, and a sync on page load and on the Sync button instead of on every navigation.
+
+### 9.4 Open tabs after an extension update (decided 2026-12-29: a reload prompt)
+
+**The problem.** When Chrome updates an extension, tabs that are already open keep running the
+old content script, and Chrome does not inject the new one until the page is reloaded. The old
+script can no longer send messages to the background worker. Before the database move such a tab
+could still read and write folders, because the database was in the page. After the move it can
+do nothing. Chrome installs updates by itself while tabs are open, so every release would leave
+some people with a panel that fails on each click.
+
+**What was chosen.** The panel gets a final state, `disconnected`. It shows one message, "Stowlet
+was updated. Reload this page to keep using it.", with a Reload page button. Syncing stops, the
+Sync button is disabled, and actions that fail in this state stay quiet so the banner is the only
+message. The folders and chats already on screen stay readable.
+
+**How it is detected.** Chrome clears `runtime.id` in a content script whose extension was
+replaced. The panel checks it in two places: when a call to the background fails, and when the
+person returns to the tab (`visibilitychange` and `focus`), so the message is there before they
+click anything. There is no timer. A failed call while `runtime.id` is still set is treated as
+temporary and shown as an ordinary error.
+
+**The alternative, not chosen.** The background could inject the new content script into open tabs
+after an update, which the user would not notice at all. It needs the `scripting` permission.
+That is a new permission, with its own justification in the store listing, for a problem that one
+click solves. Rule 1 says no new permission without asking, and Maria chose the reload prompt.
+
+**How it was verified.** An end-to-end test reloads the extension under an open tab and checks the
+state, the message, the disabled Sync button, the silence of later actions and that the button
+reloads the page. One step is not covered: the panel coming back after that reload. The test
+browser loads the extension from the command line and does not restore it after
+`chrome.runtime.reload()`. The return is the ordinary page-load path that every other test covers.
+
+**A correction this turned up.** The demo recorder's reset step, rewritten during the database
+move, used `chrome.runtime.reload()` to drop the in-memory search index. In a browser the script
+launches itself, that removes the extension. The reset now deletes the database and stops the
+background worker through the DevTools protocol; Chrome starts a fresh worker on the next page
+load. This was checked against the mock page: folders gone, chats listed and indexed again.
+
+## 10. Library choices Claude recommended
+
+These three were Claude's recommendations in the first sessions. The reasons were not written down
+at the time, so what follows is the case for each as it stands today, and what else was possible.
+
+### WXT
+
+| Option            | For                                                                                                                            | Against                                                                            |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------- |
+| **WXT** (chosen)  | Manifest generated from files, Vite build, shadow-root UI helper, a zip command, builds for Edge and Firefox from one codebase | A framework to keep up to date; one workaround is already needed (`escapeUnicode`) |
+| Plasmo            | Similar scope, well known                                                                                                      | Built on Parcel, more hidden behaviour, slower release pace                        |
+| CRXJS Vite plugin | Thin, close to plain Vite                                                                                                      | Only the build; no UI helpers, no multi-browser output, no zip                     |
+| No framework      | Nothing to depend on                                                                                                           | Hand-written manifest and build for three entrypoints                              |
+
+Verdict: keep. The Edge build in step 5 is a build flag with WXT.
+
+### Dexie
+
+| Option                  | For                                                                                                                                | Against                                                                                           |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| **Dexie** (chosen)      | Schema versions with upgrade functions, transactions across tables, compound and multi-entry indexes, works in a background worker | A dependency of moderate size                                                                     |
+| `idb`                   | Very small                                                                                                                         | Only wraps the raw API; upgrades and queries are written by hand                                  |
+| `chrome.storage.local`  | No database at all                                                                                                                 | Key-value only, no indexes or transactions, not suited to thousands of rows and a large index     |
+| SQLite compiled to WASM | Real SQL and built-in full-text search with snippets                                                                               | A large binary, needs a relaxed content security policy for WASM, complex to host in an extension |
+
+Verdict: keep. The rule "no storage change without a Dexie migration and an upgrade test" depends
+on Dexie's versioning, and it moves to the background worker unchanged.
+
+### MiniSearch
+
+| Option                  | For                                                                                                                     | Against                                                                                            |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| **MiniSearch** (chosen) | Small, no dependencies, prefix and fuzzy matching, field weighting, add and remove single documents, serialises to JSON | The whole index sits in memory and is saved and loaded as one piece; no phrase search; no snippets |
+| FlexSearch              | Faster on large sets                                                                                                    | Larger memory use, awkward save and load                                                           |
+| Lunr                    | Mature                                                                                                                  | The index cannot be changed after it is built, so every sync would rebuild it                      |
+| Orama                   | Filters and typed fields built in                                                                                       | Larger, and still an in-memory index saved as one piece                                            |
+| Fuse.js                 | Simple                                                                                                                  | Scans every document on each search; not an index                                                  |
+| SQLite full-text search | On-disk index, phrase search, snippets                                                                                  | The WASM costs listed under Dexie                                                                  |
+
+Verdict: keep for launch, and measure before step 4. This is the least certain of the three:
+
+- Nobody has measured it on a large history. Saving and loading the index as one JSON string grows
+  with every chat, and after the database moves to a background worker that Chrome stops when
+  idle, the load happens far more often.
+- Step 4 asks for snippets, exact phrases, filters by speaker and jumping to the matching message.
+  MiniSearch gives none of these by itself. They need message text stored in Dexie and one index
+  entry per message instead of per chat, whichever library is used.
+
+Proposed check in step 2: generate a synthetic history of several thousand chats, time the save,
+the load and a search, and record the index size. If the numbers are poor, the first thing to try
+is splitting the stored index into pieces, not replacing the library.
+
+## 11. Decisions made before step 2 (2026-12-26)
+
+Claude recommended each of these after the launch audit and Maria approved them all.
+
+| #   | Decision                                                                                                                                                                                                                                                         | Why                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | Move the database into the extension's own storage, as the first item of step 2                                                                                                                                                                                  | Section 9.1. First, because consent, indexing and backup all build on where the data lives.                                                                                                                                                                                                                                                                                                                                                    |
+| 2   | Free plan gets content search, capped at 5 results, followed by an "N more matches, Pro" line                                                                                                                                                                    | Content is already indexed for everyone, so it costs no new data, permission or migration. A free user sees that search inside chats works before being asked to pay, which serves goal 2 (keep installs, earn ratings) and gives the upgrade a concrete reason. Five is enough to be useful and few enough that a heavy user wants more. It must be settled before the store listing is written, so the listing describes the real free plan. |
+| 3   | The store reviewer gets Pro from a script that writes a complimentary customer, lifetime transaction and licence, with ids prefixed `ctm_comp_` and `txn_comp_`                                                                                                  | It works before the live Paddle account is ready, needs no schema change, and the prefix keeps these rows distinguishable from rows mirrored from Paddle for ever. Revoking uses the existing `licenses.revoked_at`. It is a deliberate exception to "never edit these tables by hand", to be written into that rule when the script exists. The alternative, a real purchase with a 100% discount, depends on the live Paddle setup.          |
+| 4   | The founding price stays manual: a script prints how many founding licences are sold, and Maria sets `PRICE_LIFETIME_FOUNDING` to `null` at 300                                                                                                                  | Three hundred sales will not arrive overnight, so automation would add a database read to a prerendered page for little gain. The count script makes the claim checkable. Open point for whoever reviews the legal pages: the struck-through regular price has never been charged to anyone.                                                                                                                                                   |
+| 5   | Step 2 is split into six sessions: (1) rules and database move, (2) first-run consent and matching copy, (3) indexing, (4) free content search, (5) reviewer-key script, store URL value and icon padding, (6) re-read the store policy pages and build `store/` | The brief asks for one item per session. The order follows dependencies: consent and indexing sit on the data layer; the listing comes last so it describes what was actually built.                                                                                                                                                                                                                                                           |
+
+Defaults Claude proposed and Maria accepted:
+
+| Default                                                                                             | Why                                                                                                                                                        |
+| --------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Consent is asked once for both sites, inside the panel, and remembered in the extension's storage   | One clear question is better than two, and the database is now shared, so a per-site answer would be artificial.                                           |
+| The config file is still fetched at install, before consent                                         | It carries no user data, and the consent screen names it as one of the two requests to stowlet.app.                                                        |
+| Indexing: one request at a time with a pause, no 1,000-chat ceiling, sync on load and on the button | Slower is acceptable for a background job, and it is the polite way to use another company's site. Syncing on every navigation repeated the whole listing. |
+| The Claude header `anthropic-client-platform: web_claude_ai` stays for now                          | Removing it needs a test on the live site, which only Maria can run.                                                                                       |
+| MiniSearch stays, measured on a large synthetic history in the indexing session                     | Section 10.                                                                                                                                                |
+| The first upload stays version `0.1.0`                                                              | No reason to change it yet.                                                                                                                                |
+
+## 12. Simplification pass (2026-12-30)
+
+Maria asked for a review of the whole codebase for things more complex than they need to be. Every
+change below keeps behaviour the same; the checks and the production build were run afterwards.
+
+### What was simplified, and why
+
+| Change                                                                                                                            | Why                                                                                                                                                                                                           |
+| --------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The two adapters share `adapters/common.ts`: the JSON request, the URL watcher, the sidebar reader and `isRecord`                 | These were copied line for line in the ChatGPT and Claude adapters and parsers. Gemini and Grok would have made four copies. The file holds mechanics only; selectors and endpoints stay in each `config.ts`. |
+| The adapters got their first unit tests (`test/unit/adapters.test.ts`)                                                            | Only the parsers were tested, so nothing protected a change to the adapters. The tests were run against the code as it was first, then against the merged version, and passed both times.                     |
+| One `reportError` helper in the store, used by every action and by sync                                                           | The reload-prompt work had added the same "say nothing once disconnected" check in six places, and two actions had their own copy of the error handling.                                                      |
+| `folderLimit()` removed from `shared`; the panel asks `limits()` in `entitlements.ts`                                             | It was a second copy of a plan rule, against the convention that plan rules live only in `entitlements.ts`.                                                                                                   |
+| The three fixed views above the folder list are one `NavButton` component; the drop-target styling is one function in `ui/dnd.ts` | Two of the three buttons came from a helper, the third was written out by hand, and the drag styling was repeated in the folder row.                                                                          |
+| Removed code nothing used and nothing tested: `countFolders`, `setTagColor`, `parseConversationKey`, `isVendorId`                 | Unused code still has to be read and kept compiling.                                                                                                                                                          |
+| The stale "STATUS: needs fixtures" headers in both adapter `config.ts` files now say the shapes were confirmed on 2026-10-16      | They contradicted `CLAUDE.md` and the fixture READMEs.                                                                                                                                                        |
+
+### What was looked at and left alone, and why
+
+| Left as it is                                                                                                                                                                                        | Why                                                                                                                                                                                  |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| The payments and licence service in `web/src/server/`                                                                                                                                                | It is already small modules with one job each, and it is the best-tested part of the project. The upserts and ordering guards look elaborate because Paddle's delivery demands them. |
+| The sync loop's unused options (`signal`, `maxFetch`, `concurrency`)                                                                                                                                 | The indexing session rewrites this file. Tidying it first would be work thrown away.                                                                                                 |
+| The index stored as JSON inside JSON                                                                                                                                                                 | Changing the stored format needs a version bump, and the indexing session measures and may reshape it anyway.                                                                        |
+| Five data functions the panel does not call but tests cover: `moveFolder`, `listItemsInFolder`, `getConversationMeta`, `listPinned`, `setConversationTags` (and `getItem`, used by tests as a check) | They work and are tested, and removing a capability is a product decision, not a tidy-up. Open question for Maria: keep for the filing features in step 4, or delete.                |
+| `gemini` and `grok` in the vendor list, and `getSidebarMount()` in the adapter contract                                                                                                              | Both are recorded decisions for planned work.                                                                                                                                        |
+| The hand-written zip writer and the JPEG size reader on the landing page                                                                                                                             | Each avoids a dependency for one narrow job and is short. The JPEG reader only runs when an optional Claude screenshot exists.                                                       |
+| The long component files (`ConversationRow`, `FolderNode`)                                                                                                                                           | They are long because the menus have many items, not because the logic is tangled. Splitting them would spread one menu over several files.                                          |
+
+### Noticed, not simplification, to handle in the sessions already planned
+
+- `web/package.json` lists `@neon/env`, which no file imports. Whether the Neon tooling needs it was
+  not verified, so it was not removed.
+- The landing page has a dormant block for a Claude screenshot whose text says folders "are kept
+  per site". That stopped being true with the database move; it is copy for the consent session.
+- The landing page shows a Teams plan with a price as "coming". Rule 4 says copy must not present
+  what does not exist as available; to review in the same session.
