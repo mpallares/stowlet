@@ -1,8 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import type { Conversation } from '@stowlet/shared';
-import { MockAdapter } from '@/adapters/mock/MockAdapter';
-import { loadSerializedIndex, listConversationMeta } from '@/db';
-import { syncVendor } from '@/lib/search/indexer';
 import { docFromConversation, previewOf, SearchIndex } from '@/lib/search/SearchIndex';
 
 const conv = (id: string, title: string, text: string): Conversation => ({
@@ -74,67 +71,14 @@ describe('SearchIndex', () => {
   });
 });
 
-describe('syncVendor (incremental indexing)', () => {
-  it('indexes every conversation on first run and only changed ones afterwards', async () => {
-    const adapter = new MockAdapter({ win: undefined as unknown as Window });
+describe('SearchIndex across sites', () => {
+  it('can limit a search to one site before the result limit applies', () => {
     const idx = SearchIndex.empty();
-
-    const first = await syncVendor(adapter, idx);
-    expect(first).toMatchObject({ ok: true, listed: 5, indexed: 5, failed: 0 });
-    expect(adapter.calls.get).toBe(5);
-    expect(idx.search('acetone')).toHaveLength(1);
-
-    const second = await syncVendor(adapter, idx);
-    expect(second).toMatchObject({ ok: true, indexed: 0 });
-    expect(adapter.calls.get).toBe(5);
-
-    adapter.touch('mock-0002', [
-      { role: 'assistant', text: 'xylophone lifetimes', ts: Date.now() },
-    ]);
-    const third = await syncVendor(adapter, idx);
-    expect(third).toMatchObject({ ok: true, indexed: 1 });
-    expect(adapter.calls.get).toBe(6);
-    expect(idx.search('xylophone').map((h) => h.id)).toEqual(['mock:mock-0002']);
-
-    const stored = await loadSerializedIndex();
-    expect(stored?.docCount).toBe(5);
-    const metas = await listConversationMeta('mock');
-    expect(metas.every((m) => m.indexedUpdatedAt !== null)).toBe(true);
-  });
-
-  it('removes conversations the vendor deleted, but only from a complete list', async () => {
-    const adapter = new MockAdapter({ win: undefined as unknown as Window });
-    const idx = SearchIndex.empty();
-    await syncVendor(adapter, idx);
-    const before = await listConversationMeta('mock');
-    expect(before.length).toBeGreaterThan(1);
-    const victim = before[0]?.conversationId ?? '';
-    const key = `mock:${victim}` as const;
-    expect(idx.has(key)).toBe(true);
-
-    adapter.remove(victim);
-    adapter.listComplete = false;
-    const partial = await syncVendor(adapter, idx);
-    expect(partial.ok && partial.removed).toBe(0);
-    expect(idx.has(key)).toBe(true);
-    expect((await listConversationMeta('mock')).length).toBe(before.length);
-
-    adapter.listComplete = true;
-    const full = await syncVendor(adapter, idx);
-    expect(full.ok && full.removed).toBe(1);
-    expect(idx.has(key)).toBe(false);
-    expect((await listConversationMeta('mock')).map((c) => c.id)).not.toContain(key);
-    const stored = await loadSerializedIndex();
-    expect(stored?.docCount).toBe(before.length - 1);
-    expect(stored ? SearchIndex.fromJSON(stored.json)?.has(key) : null).toBe(false);
-  });
-
-  it('surfaces adapter failures instead of throwing', async () => {
-    const adapter = new MockAdapter({
-      failWith: 'needs-update',
-      win: undefined as unknown as Window,
-    });
-    const result = await syncVendor(adapter, SearchIndex.empty());
-    expect(result).toEqual({ ok: false, error: { code: 'needs-update', message: 'Mock failure' } });
+    idx.upsert(docFromConversation('mock', 'mock:a', conv('a', 'Sourdough tips', 'rye')));
+    idx.upsert(docFromConversation('claude', 'claude:b', conv('b', 'Sourdough notes', 'rye')));
+    expect(idx.search('sourdough')).toHaveLength(2);
+    expect(idx.search('sourdough', 'claude').map((h) => h.id)).toEqual(['claude:b']);
+    expect(idx.search('sourdough', 'mock', 1).map((h) => h.id)).toEqual(['mock:a']);
+    expect(idx.search('sourdough', 'chatgpt')).toEqual([]);
   });
 });

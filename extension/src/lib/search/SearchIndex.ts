@@ -78,11 +78,12 @@ export class SearchIndex {
     if (this.ms.has(id)) this.ms.discard(id);
   }
 
-  search(query: string, limit = 50): SearchHit[] {
+  /** Best matches, optionally among one site's conversations only. */
+  search(query: string, vendorId?: VendorId, limit = 50): SearchHit[] {
     const q = query.trim();
     if (q === '') return [];
     return this.ms
-      .search(q)
+      .search(q, vendorId ? { filter: (r) => r['vendorId'] === vendorId } : undefined)
       .slice(0, limit)
       .map((r: SearchResult) => ({
         id: r.id as ConversationKey,
