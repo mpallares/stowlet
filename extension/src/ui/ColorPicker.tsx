@@ -1,4 +1,4 @@
-import { FOLDER_COLORS } from '@/db';
+import { FOLDER_COLORS } from '@/db/constants';
 
 export function ColorPicker({ value, onChange }: { value: string; onChange: (c: string) => void }) {
   return (

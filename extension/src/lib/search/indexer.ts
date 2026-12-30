@@ -1,12 +1,6 @@
-import {
-  conversationKey,
-  type AdapterError,
-  type ConversationKey,
-  type VendorAdapter,
-} from '@stowlet/shared';
-import { markIndexed, pruneMissing, saveSerializedIndex, upsertSummaries } from '@/db';
+import type { AdapterError, VendorAdapter } from '@stowlet/shared';
+import type { DataApi } from '@/data/api';
 import { log } from '@/lib/log';
-import { docFromConversation, previewOf, type SearchIndex } from './SearchIndex';
 
 export interface SyncProgress {
   done: number;
@@ -26,30 +20,21 @@ export type SyncOutcome =
   | { ok: false; error: AdapterError };
 
 /**
- * Lists conversations through the adapter, upserts metadata, then fetches and
- * indexes only the ones whose `updatedAt` moved since they were last indexed.
- * When the list is complete, conversations the vendor no longer has are removed
- * locally too (metadata, folder membership and search index).
+ * Runs in the page, because only there can the adapter reach the chat site. It lists the
+ * conversations, hands the list to the data layer, then fetches the ones whose `updatedAt`
+ * moved since they were last indexed and hands each over for indexing. When the list is
+ * complete, the data layer also removes what the vendor no longer has.
  */
 export async function syncVendor(
   adapter: VendorAdapter,
-  index: SearchIndex,
+  data: DataApi,
   opts: SyncOptions = {},
 ): Promise<SyncOutcome> {
   const listed = await adapter.listConversations();
   if (!listed.ok) return { ok: false, error: listed.error };
 
   const { items, complete } = listed.value;
-  const stale = await upsertSummaries(adapter.id, items);
-  let removed = 0;
-  if (complete) {
-    const gone = await pruneMissing(
-      adapter.id,
-      items.map((s) => s.id),
-    );
-    for (const key of gone) index.remove(key);
-    removed = gone.length;
-  }
+  const { stale, removed } = await data.syncBegin(adapter.id, items, complete);
   const queue = stale.slice(0, opts.maxFetch ?? 200);
   const total = queue.length;
   let done = 0;
@@ -62,17 +47,25 @@ export async function syncVendor(
       if (opts.signal?.aborted) return;
       const key = queue.shift();
       if (key === undefined) return;
-      const ok = await indexOne(adapter, index, key);
-      if (ok) indexed += 1;
-      else failed += 1;
+      const result = await adapter.getConversation(key.slice(adapter.id.length + 1));
+      if (result.ok) {
+        await data.syncConversation(adapter.id, result.value);
+        indexed += 1;
+      } else {
+        log.warn('indexer', 'fetch-failed', { vendor: adapter.id, code: result.error.code });
+        failed += 1;
+      }
       done += 1;
       opts.onProgress?.({ done, total });
     }
   };
   const workers = Array.from({ length: Math.max(1, opts.concurrency ?? 2) }, worker);
-  await Promise.all(workers);
+  try {
+    await Promise.all(workers);
+  } finally {
+    await data.syncEnd();
+  }
 
-  if (indexed > 0 || removed > 0) await saveSerializedIndex(index.toJSON(), index.size);
   log.info('indexer', 'sync-complete', {
     vendor: adapter.id,
     listed: items.length,
@@ -81,25 +74,4 @@ export async function syncVendor(
     removed,
   });
   return { ok: true, listed: items.length, indexed, failed, removed };
-}
-
-async function indexOne(
-  adapter: VendorAdapter,
-  index: SearchIndex,
-  key: ConversationKey,
-): Promise<boolean> {
-  const conversationId = key.slice(adapter.id.length + 1);
-  const result = await adapter.getConversation(conversationId);
-  if (!result.ok) {
-    log.warn('indexer', 'fetch-failed', { vendor: adapter.id, code: result.error.code });
-    return false;
-  }
-  const conversation = result.value;
-  index.upsert(docFromConversation(adapter.id, key, conversation));
-  await markIndexed(conversationKey(adapter.id, conversationId), {
-    updatedAt: conversation.updatedAt,
-    messageCount: conversation.messages.length,
-    preview: previewOf(conversation),
-  });
-  return true;
 }

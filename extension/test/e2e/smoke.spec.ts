@@ -149,3 +149,65 @@ test('pro tier: tags, notes and a folder zip export', async ({ context }) => {
   expect(zip).toContain('Feed twice a day');
   await expect(page.getByTestId('upgrade-state')).toHaveCount(0);
 });
+
+test('the database lives in the extension, and a second tab follows changes', async ({
+  context,
+}) => {
+  const page = await context.newPage();
+  await page.goto('/');
+  await expect(page.getByTestId('status')).toHaveAttribute('data-status', 'ready', {
+    timeout: 15_000,
+  });
+
+  // Nothing is stored in the chat site's own storage.
+  const inPage = await page.evaluate(async () => (await indexedDB.databases()).map((d) => d.name));
+  expect(inPage).not.toContain('stowlet');
+  const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent('serviceworker'));
+  const inExtension = await worker.evaluate(async () =>
+    (await indexedDB.databases()).map((d) => d.name),
+  );
+  expect(inExtension).toContain('stowlet');
+
+  // A folder made in one tab shows up in another without a reload.
+  const other = await context.newPage();
+  await other.goto('/');
+  await expect(other.getByTestId('status')).toHaveAttribute('data-status', 'ready', {
+    timeout: 15_000,
+  });
+  await page.getByTestId('new-folder-button').click();
+  await page.getByTestId('new-folder-input').fill('Shared');
+  await page.getByTestId('new-folder-input').press('Enter');
+  await expect(page.locator('[data-folder-name="Shared"]')).toBeVisible();
+  await expect(other.locator('[data-folder-name="Shared"]')).toBeVisible();
+});
+
+test('after the extension is updated, an open tab asks for a reload', async ({ context }) => {
+  const page = await context.newPage();
+  await page.goto('/');
+  const status = page.getByTestId('status');
+  await expect(status).toHaveAttribute('data-status', 'ready', { timeout: 15_000 });
+
+  // Reloading the extension is what an update does to a tab that is already open: the page
+  // keeps the old content script, which can no longer reach the background worker.
+  const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent('serviceworker'));
+  await worker.evaluate('chrome.runtime.reload()').catch(() => undefined);
+
+  // The panel stays, and the next action turns into one clear message instead of an error.
+  await page.getByTestId('sync-button').click();
+  await expect(status).toHaveAttribute('data-status', 'disconnected');
+  await expect(page.getByTestId('panel')).toContainText('Reload this page');
+  await expect(page.getByTestId('sync-button')).toBeDisabled();
+
+  // Actions that would have failed stay quiet; the banner is the only message.
+  await page.getByTestId('new-folder-button').click();
+  await page.getByTestId('new-folder-input').fill('Too late');
+  await page.getByTestId('new-folder-input').press('Enter');
+  await expect(page.getByTestId('panel').getByRole('alert')).toHaveCount(0);
+
+  // The button reloads the page. This browser loaded the extension from the command line and
+  // does not bring it back after a reload, so the panel returning cannot be checked here;
+  // that is the ordinary page-load path every other test covers.
+  const reloaded = page.waitForEvent('load');
+  await page.getByTestId('reload-page').click();
+  await reloaded;
+});

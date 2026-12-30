@@ -46,7 +46,7 @@ export function Panel({ vendorName, conversationUrl }: Props) {
           type="button"
           aria-label="Sync now"
           data-testid="sync-button"
-          disabled={status === 'syncing' || status === 'disabled'}
+          disabled={status === 'syncing' || status === 'disabled' || status === 'disconnected'}
           onClick={() => void sync()}
           className="rounded p-1 text-(--g-fg-muted) hover:bg-(--g-bg-hover) hover:text-(--g-fg) disabled:opacity-40"
         >

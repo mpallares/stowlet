@@ -9,7 +9,7 @@ import {
   listConversationMeta,
   listItemsInFolder,
   listPinned,
-  markIndexed,
+  commitIndex,
   moveFolder,
   pruneMissing,
   removeFromFolder,
@@ -90,8 +90,10 @@ describe('conversation metadata', () => {
     ]);
     expect(first).toEqual(['mock:c1', 'mock:c2']);
 
-    await markIndexed('mock:c1', { updatedAt: 10, messageCount: 2, preview: 'hi' });
-    await markIndexed('mock:c2', { updatedAt: 20, messageCount: 4, preview: 'yo' });
+    await commitIndex('{}', 2, [
+      { key: 'mock:c1', updatedAt: 10, messageCount: 2, preview: 'hi' },
+      { key: 'mock:c2', updatedAt: 20, messageCount: 4, preview: 'yo' },
+    ]);
     await setPinned('mock:c2', true);
 
     const second = await upsertSummaries('mock', [

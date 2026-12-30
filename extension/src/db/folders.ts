@@ -1,31 +1,18 @@
 import { newId } from '@/lib/id';
+import { FOLDER_COLORS, FolderLimitError } from './constants';
 import { getDb, type Folder } from './schema';
 
-export const FOLDER_COLORS = [
-  '#f97316',
-  '#3b82f6',
-  '#10b981',
-  '#f59e0b',
-  '#ef4444',
-  '#8b5cf6',
-  '#ec4899',
-  '#14b8a6',
-  '#64748b',
-] as const;
-
-export class FolderLimitError extends Error {
-  constructor(public readonly limit: number) {
-    super(`Folder limit reached (${limit})`);
-    this.name = 'FolderLimitError';
-  }
-}
+export { FOLDER_COLORS, FolderLimitError };
 
 export interface CreateFolderInput {
   name: string;
   parentId?: string | null;
   color?: string;
-  /** Maximum number of folders allowed in total. */
-  limit: number;
+  /**
+   * Maximum number of folders allowed in total; null for no limit. Not `Infinity`: this input
+   * travels in a message, and JSON has no way to write it.
+   */
+  limit: number | null;
 }
 
 export async function listFolders(): Promise<Folder[]> {
@@ -34,17 +21,13 @@ export async function listFolders(): Promise<Folder[]> {
   return all.sort((a, b) => a.order - b.order || a.createdAt - b.createdAt);
 }
 
-export async function countFolders(): Promise<number> {
-  return getDb().folders.count();
-}
-
 export async function createFolder(input: CreateFolderInput): Promise<Folder> {
   const db = getDb();
   const name = input.name.trim();
   if (name === '') throw new Error('Folder name is empty');
   return db.transaction('rw', db.folders, async () => {
     const count = await db.folders.count();
-    if (count >= input.limit) throw new FolderLimitError(input.limit);
+    if (input.limit !== null && count >= input.limit) throw new FolderLimitError(input.limit);
     const parentId = input.parentId ?? null;
     if (parentId !== null && !(await db.folders.get(parentId))) {
       throw new Error('Parent folder not found');

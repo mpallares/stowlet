@@ -83,15 +83,14 @@ export async function pruneMissing(
   });
 }
 
-export async function markIndexed(
-  key: ConversationKey,
-  info: { updatedAt: number; messageCount: number; preview: string },
-): Promise<void> {
-  await getDb().conversations_meta.update(key, {
-    indexedUpdatedAt: info.updatedAt,
-    messageCount: info.messageCount,
-    preview: info.preview,
-  });
+/**
+ * Forgets that anything was indexed, so the next sync fetches every chat again. Used when the
+ * stored search index is missing or unreadable: the markers must never claim more than it holds.
+ */
+export async function clearIndexedMarkers(): Promise<void> {
+  await getDb()
+    .conversations_meta.filter((row) => row.indexedUpdatedAt !== null)
+    .modify({ indexedUpdatedAt: null });
 }
 
 /** Stores the user's note; an empty or whitespace-only note clears it. */

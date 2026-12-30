@@ -11,6 +11,13 @@ export interface ExportFile {
   content: string;
 }
 
+/**
+ * Outcome of one call into the data layer, which lives in the background worker. The methods
+ * and their types are the extension's `DataApi`; this is only the envelope they travel in.
+ */
+export type DataCallResult =
+  { ok: true; value: unknown } | { ok: false; name: string; message: string; limit?: number };
+
 /** Request → response pairs for runtime messaging between content script / popup and the background. */
 export interface MessageMap {
   'remoteConfig:get': { request: Record<string, never>; response: RemoteConfig };
@@ -26,6 +33,11 @@ export interface MessageMap {
       note?: string;
     };
     response: ExportFile;
+  };
+  'data:call': {
+    /** `client` names the calling panel, so it can ignore the change notice it caused. */
+    request: { op: string; args: unknown[]; client: string };
+    response: DataCallResult;
   };
 }
 

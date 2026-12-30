@@ -12,8 +12,9 @@ import {
 } from '@stowlet/shared';
 import { can, limits, type Feature, type UpgradeReason } from '@/entitlements';
 import { createStore, type StoreApi } from 'zustand/vanilla';
-import * as db from '@/db';
+import type { DataApi } from '@/data/api';
 import type { ConversationMeta, Folder, FolderItem, Tag } from '@/db';
+import { FolderLimitError } from '@/db/constants';
 import type { Downloadable } from '@/lib/export/download';
 import {
   buildZip,
@@ -25,10 +26,18 @@ import {
 } from '@/lib/export';
 import { errorKind, log } from '@/lib/log';
 import { syncVendor, type SyncProgress } from '@/lib/search/indexer';
-import { SearchIndex, type SearchHit } from '@/lib/search/SearchIndex';
+import type { SearchHit } from '@/lib/search/SearchIndex';
 
 export type AdapterStatus =
-  'booting' | 'ready' | 'syncing' | 'needs-update' | 'unauthenticated' | 'network' | 'disabled';
+  | 'booting'
+  | 'ready'
+  | 'syncing'
+  | 'needs-update'
+  | 'unauthenticated'
+  | 'network'
+  | 'disabled'
+  /** This page lost its link to the extension (it was updated or reloaded). Final until reload. */
+  | 'disconnected';
 
 export type View =
   | { kind: 'all' }
@@ -44,6 +53,8 @@ export interface ExportProgress {
 
 export interface StowletDeps {
   adapter: VendorAdapter;
+  /** The database and search index, which live in the background worker. */
+  data: DataApi;
   getLicense: () => Promise<LicenseState>;
   getRemoteConfig: () => Promise<RemoteConfig>;
   /** Builds the export file (normally in the background worker). */
@@ -55,6 +66,7 @@ export interface StowletDeps {
   download: (file: Downloadable) => void;
   readPanelOpen: () => Promise<boolean>;
   writePanelOpen: (open: boolean) => Promise<void>;
+  reloadPage: () => void;
 }
 
 export interface StowletState {
@@ -111,6 +123,9 @@ export interface StowletState {
   /** Returns true when allowed; otherwise shows the upgrade banner and returns false. */
   requirePro: (feature: Feature) => boolean;
   dismissError: () => void;
+  /** The extension can no longer be reached from this page; only a reload reconnects it. */
+  markDisconnected: () => void;
+  reloadPage: () => void;
   setDragging: (key: ConversationKey | null) => void;
 }
 
@@ -126,18 +141,28 @@ const STATUS_FOR_ERROR: Record<AdapterErrorCode, AdapterStatus> = {
 export type StowletStore = StoreApi<StowletState>;
 
 export function createStowletStore(deps: StowletDeps): StowletStore {
-  const { adapter } = deps;
-  let index = SearchIndex.empty();
+  const { adapter, data } = deps;
+  /** Counts searches, so a slow answer never replaces the result of a newer query. */
+  let searchSeq = 0;
   let syncing: Promise<void> | null = null;
 
   return createStore<StowletState>()((set, get) => {
-    const runSearch = (): void => {
+    const runSearch = async (): Promise<void> => {
       const q = get().query;
+      searchSeq += 1;
+      const seq = searchSeq;
       if (q.trim() === '') {
         set({ hits: [], hiddenMatches: 0 });
         return;
       }
-      const all = index.search(q);
+      let all: SearchHit[];
+      try {
+        all = await data.search(q, adapter.id);
+      } catch (e) {
+        log.error('store', 'search-failed', { kind: errorKind(e) });
+        return;
+      }
+      if (seq !== searchSeq) return;
       if (can(get().license.tier, 'content-search')) {
         set({ hits: all, hiddenMatches: 0 });
         return;
@@ -158,12 +183,18 @@ export function createStowletStore(deps: StowletDeps): StowletStore {
       return { tags: names, note: meta.note };
     };
 
+    /** Shows a failure in the error banner. Once disconnected, the reload banner says it all. */
+    const reportError = (e: unknown): void => {
+      if (get().status === 'disconnected') return;
+      set({ lastError: e instanceof Error ? e.message : 'Something went wrong' });
+    };
+
     const guard = async (label: string, fn: () => Promise<void>): Promise<void> => {
       try {
         await fn();
       } catch (e) {
         log.error('store', `${label}-failed`, { kind: errorKind(e) });
-        set({ lastError: e instanceof Error ? e.message : 'Something went wrong' });
+        reportError(e);
       }
     };
 
@@ -197,18 +228,11 @@ export function createStowletStore(deps: StowletDeps): StowletStore {
       },
 
       async init() {
-        const [license, config, panelOpen, stored] = await Promise.all([
+        const [license, config, panelOpen] = await Promise.all([
           deps.getLicense().catch(() => DEFAULT_LICENSE_STATE),
           deps.getRemoteConfig(),
           deps.readPanelOpen().catch(() => true),
-          db.loadSerializedIndex(),
         ]);
-        const restored = stored ? SearchIndex.fromJSON(stored.json) : null;
-        if (stored && !restored) {
-          log.warn('store', 'index-unreadable-rebuilding');
-          await db.clearSerializedIndex();
-        }
-        index = restored ?? SearchIndex.empty();
         set({ license, notice: config.notice ?? null, panelOpen });
         await get().refresh();
         if (!config.adapters[adapter.id]?.enabled) {
@@ -221,18 +245,25 @@ export function createStowletStore(deps: StowletDeps): StowletStore {
 
       async sync() {
         if (syncing) return syncing;
+        if (get().status === 'disconnected') return;
         syncing = (async () => {
           set({ status: 'syncing', progress: null });
-          const outcome = await syncVendor(adapter, index, {
-            onProgress: (progress) => set({ progress }),
-          });
-          await get().refresh();
-          if (outcome.ok) {
-            set({ status: 'ready', progress: null });
-          } else {
-            set({ status: STATUS_FOR_ERROR[outcome.error.code], progress: null });
+          let status: AdapterStatus = 'ready';
+          try {
+            const outcome = await syncVendor(adapter, data, {
+              onProgress: (progress) => set({ progress }),
+            });
+            if (!outcome.ok) status = STATUS_FOR_ERROR[outcome.error.code];
+            await get().refresh();
+          } catch (e) {
+            // The data layer could not be reached or could not save. What is already stored
+            // stays usable, and the next sync picks up where this one stopped.
+            log.error('store', 'sync-failed', { kind: errorKind(e) });
+            reportError(e);
           }
-          runSearch();
+          if (get().status === 'disconnected') return;
+          set({ status, progress: null });
+          await runSearch();
         })().finally(() => {
           syncing = null;
         });
@@ -240,12 +271,7 @@ export function createStowletStore(deps: StowletDeps): StowletStore {
       },
 
       async refresh() {
-        const [folders, items, tags, conversations] = await Promise.all([
-          db.listFolders(),
-          db.listItems(),
-          db.listTags(),
-          db.listConversationMeta(adapter.id),
-        ]);
+        const { folders, items, tags, conversations } = await data.snapshot(adapter.id);
         set({
           folders,
           items,
@@ -257,7 +283,7 @@ export function createStowletStore(deps: StowletDeps): StowletStore {
 
       setQuery(query) {
         set({ query });
-        runSearch();
+        void runSearch();
       },
 
       setView(view) {
@@ -277,37 +303,38 @@ export function createStowletStore(deps: StowletDeps): StowletStore {
 
       async createFolder(name, parentId = null) {
         if (parentId && !get().requirePro('subfolders')) return null;
-        const limit = limits(get().license.tier).folders;
+        const max = limits(get().license.tier).folders;
+        const limit = Number.isFinite(max) ? max : null;
         try {
-          const folder = await db.createFolder({ name, parentId, limit });
+          const folder = await data.createFolder({ name, parentId, limit });
           await get().refresh();
           if (parentId) set({ expanded: { ...get().expanded, [parentId]: true } });
           return folder;
         } catch (e) {
-          if (e instanceof db.FolderLimitError) {
+          if (e instanceof FolderLimitError) {
             set({ upgrade: 'folders' });
             return null;
           }
-          set({ lastError: e instanceof Error ? e.message : 'Could not create folder' });
+          reportError(e);
           return null;
         }
       },
 
       renameFolder: (id, name) =>
         guard('rename-folder', async () => {
-          await db.renameFolder(id, name);
+          await data.renameFolder(id, name);
           await get().refresh();
         }),
 
       setFolderColor: (id, color) =>
         guard('set-folder-color', async () => {
-          await db.setFolderColor(id, color);
+          await data.setFolderColor(id, color);
           await get().refresh();
         }),
 
       deleteFolder: (id) =>
         guard('delete-folder', async () => {
-          await db.deleteFolder(id);
+          await data.deleteFolder(id);
           const { view } = get();
           if (view.kind === 'folder' && view.id === id) set({ view: { kind: 'all' } });
           await get().refresh();
@@ -316,10 +343,10 @@ export function createStowletStore(deps: StowletDeps): StowletStore {
       moveToFolder: (key, folderId) =>
         guard('move-to-folder', async () => {
           if (folderId === null) {
-            await db.removeFromFolder(key);
+            await data.removeFromFolder(key);
           } else {
             const conversationId = key.slice(adapter.id.length + 1);
-            await db.addToFolder(adapter.id, conversationId, folderId);
+            await data.addToFolder(adapter.id, conversationId, folderId);
           }
           await get().refresh();
         }),
@@ -328,7 +355,7 @@ export function createStowletStore(deps: StowletDeps): StowletStore {
         guard('toggle-pinned', async () => {
           const meta = get().conversations.find((c) => c.id === key);
           if (!meta) return;
-          await db.setPinned(key, meta.pinned === 0);
+          await data.setPinned(key, meta.pinned === 0);
           await get().refresh();
         }),
 
@@ -407,25 +434,25 @@ export function createStowletStore(deps: StowletDeps): StowletStore {
       async createTag(name) {
         if (!get().requirePro('tags')) return null;
         try {
-          const tag = await db.createTag(name);
+          const tag = await data.createTag(name);
           await get().refresh();
           return tag;
         } catch (e) {
           log.error('store', 'create-tag-failed', { kind: errorKind(e) });
-          set({ lastError: e instanceof Error ? e.message : 'Could not create tag' });
+          reportError(e);
           return null;
         }
       },
 
       renameTag: (id, name) =>
         guard('rename-tag', async () => {
-          await db.renameTag(id, name);
+          await data.renameTag(id, name);
           await get().refresh();
         }),
 
       deleteTag: (id) =>
         guard('delete-tag', async () => {
-          await db.deleteTag(id);
+          await data.deleteTag(id);
           const { view } = get();
           if (view.kind === 'tag' && view.id === id) set({ view: { kind: 'all' } });
           await get().refresh();
@@ -434,14 +461,14 @@ export function createStowletStore(deps: StowletDeps): StowletStore {
       toggleTag: (key, tagId) =>
         guard('toggle-tag', async () => {
           if (!get().requirePro('tags')) return;
-          await db.toggleTag(key, tagId);
+          await data.toggleTag(key, tagId);
           await get().refresh();
         }),
 
       setNote: (key, note) =>
         guard('set-note', async () => {
           if (!get().requirePro('notes')) return;
-          await db.setNote(key, note);
+          await data.setNote(key, note);
           await get().refresh();
         }),
 
@@ -456,6 +483,16 @@ export function createStowletStore(deps: StowletDeps): StowletStore {
       },
       dismissError() {
         set({ lastError: null });
+      },
+
+      markDisconnected() {
+        if (get().status === 'disconnected') return;
+        log.warn('store', 'disconnected');
+        set({ status: 'disconnected', progress: null, exportProgress: null, lastError: null });
+      },
+
+      reloadPage() {
+        deps.reloadPage();
       },
 
       setDragging(key) {

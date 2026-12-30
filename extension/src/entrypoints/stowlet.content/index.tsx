@@ -4,8 +4,11 @@ import { defineContentScript } from 'wxt/utils/define-content-script';
 import { createShadowRootUi } from 'wxt/utils/content-script-ui/shadow-root';
 import { resolveAdapter } from '@/adapters/registry';
 import type { VendorAdapter } from '@stowlet/shared';
+import { changedByAnotherClient, DATA_CHANGED_KEY } from '@/data/changes';
+import { createRemoteData } from '@/data/rpc';
 import { contentMatches } from '@/hosts';
 import { downloadFile } from '@/lib/export/download';
+import { newId } from '@/lib/id';
 import { log } from '@/lib/log';
 import { sendToBackground } from '@/lib/messaging';
 import { readPanelOpen, writePanelOpen } from '@/lib/panelState';
@@ -26,8 +29,28 @@ export default defineContentScript({
       return;
     }
 
+    // The database lives in the extension's own storage, which only the background worker
+    // can open; every read and write is one message.
+    const clientId = newId();
+    // When the extension is updated or reloaded, this page keeps running the old content script
+    // with no way to reach the new background worker. Chrome clears `runtime.id` at that point.
+    const extensionGone = (): boolean => !browser.runtime?.id;
+    let onDisconnected = (): void => undefined;
+    const data = createRemoteData(async (op, args) => {
+      try {
+        return await sendToBackground('data:call', { op, args, client: clientId });
+      } catch {
+        if (extensionGone()) {
+          onDisconnected();
+          throw new Error('Stowlet was updated. Reload this page to keep using it.');
+        }
+        throw new Error('Could not reach Stowlet in the background. Try again in a moment.');
+      }
+    });
+
     const store = createStowletStore({
       adapter,
+      data,
       getLicense: () => sendToBackground('license:get', {}),
       getRemoteConfig: () => sendToBackground('remoteConfig:get', {}),
       buildExport: (conversation, format, extras) =>
@@ -40,7 +63,15 @@ export default defineContentScript({
       download: downloadFile,
       readPanelOpen,
       writePanelOpen,
+      reloadPage: () => location.reload(),
     });
+    onDisconnected = () => store.getState().markDisconnected();
+    // Notice it when the person comes back to the tab, not only when they next click something.
+    const checkConnection = (): void => {
+      if (document.visibilityState === 'visible' && extensionGone()) onDisconnected();
+    };
+    document.addEventListener('visibilitychange', checkConnection);
+    window.addEventListener('focus', checkConnection);
 
     const ui = await createShadowRootUi<Root>(ctx, {
       name: 'stowlet-panel',
@@ -77,8 +108,12 @@ export default defineContentScript({
     await store.getState().init();
 
     // The background writes the license to storage when a key is saved or re-checked.
-    const onStorage = (changes: Record<string, unknown>, area: string): void => {
+    // Another panel (another tab, or the other site) changed folders, tags, pins or notes.
+    const onStorage = (changes: Record<string, { newValue?: unknown }>, area: string): void => {
       if (area === 'sync' && 'license' in changes) void store.getState().reloadLicense();
+      if (area === 'local' && changedByAnotherClient(changes[DATA_CHANGED_KEY], clientId)) {
+        void store.getState().refresh();
+      }
     };
     browser.storage.onChanged.addListener(onStorage);
     ctx.onInvalidated(() => browser.storage.onChanged.removeListener(onStorage));

@@ -40,11 +40,6 @@ export async function renameTag(id: string, name: string): Promise<void> {
   if (updated === 0) throw new Error('Tag not found');
 }
 
-export async function setTagColor(id: string, color: string): Promise<void> {
-  if (!COLOR_RE.test(color)) throw new Error('Invalid colour');
-  await getDb().tags.update(id, { color });
-}
-
 /** Deletes the tag and detaches it from every conversation. */
 export async function deleteTag(id: string): Promise<void> {
   const db = getDb();
