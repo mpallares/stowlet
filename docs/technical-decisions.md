@@ -841,3 +841,31 @@ step.
   layer, the pacer and the store, `win` and `fetchImpl` on the adapters.
 - **The demo recorder** (`extension/scripts/record-demo.mjs`, 736 lines). Tooling, not shipped;
   not reviewed line by line.
+
+## 19. Errors seen on the extension page after session 3 (2026-12-31)
+
+Maria loaded the build and pasted what `chrome://extensions` listed. One entry was a real fault
+from session 3; the rest were expected or stale.
+
+- **Fault: the panel did not listen while the first sync ran.** The content script registered
+  its storage listener and its address watcher only after `init()` returned, and `init()`
+  returns when the first sync is over. That was harmless while a sync took a second; with paced
+  indexing it is minutes. During that time "Stop reading my chats" in the popup did not stop the
+  index, a saved license key was not picked up, and navigation was not followed. Reloading the
+  extension mid-sync then threw "Extension context invalidated" when the late registration
+  finally ran. Fixed by registering both before `init()`; the address watcher still starts only
+  once the status says the user agreed (not while `booting`). The cleanup no longer touches the
+  storage API once the extension is gone. New end-to-end test: withdrawing the agreement during
+  a running index returns the panel to the first-run screen within two seconds. It fails on the
+  old order.
+- **Log details were unreadable.** The extension page prints an object as "[object Object]".
+  `lib/log.ts` now writes the details as text, still codes and counts only.
+- **Expected: `claude request-failed` on the claude.ai sign-in page.** Signed out, the request
+  for the organisation list does not complete; the panel shows the "log in" or "could not be
+  reached" message. Not changed. Open question for Maria: the panel also appears on sign-in
+  and authorisation pages of both sites, where it has nothing to show.
+- **Expected: `store disconnected` and `sync-failed`** after reloading the extension with tabs
+  open (section 9.4).
+- **Stale: the CORS error for `config.stowlet.app`.** That address left the code in commit
+  `9cfb3b2`; neither the source nor the current build contains it. The entry was recorded by an
+  older build and stays in Chrome's list until cleared.
