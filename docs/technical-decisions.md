@@ -203,11 +203,10 @@ one transaction, every 25 chats and at the end of a run. If the stored index is 
 unreadable, every marker is cleared so the next sync fetches everything again. The rule is that a
 marker may never claim more than the saved index contains.
 
-### 9.3 Indexing pace (still open)
+### 9.3 Indexing pace (built 2026-12-30)
 
-No waiting, no back-off and a silent 1,000-chat ceiling. Planned for the indexing session: one
-request at a time with a short pause, back-off on 429 and 5xx, no ceiling, progress over the whole
-history, and a sync on page load and on the Sync button instead of on every navigation.
+Was: no waiting, no back-off and a silent 1,000-chat ceiling. Built in the indexing session; what
+was decided, why, and what the measurements showed is in section 17.
 
 ### 9.4 Open tabs after an extension update (decided 2026-12-29: a reload prompt)
 
@@ -395,10 +394,10 @@ audit and belong to the consent session, which changes the same paragraphs again
 | Text                                                                       | Why it waits                                                                      |
 | -------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
 | Search box: "Search titles and messages" (Free searches titles only)       | Becomes true when free content search is built; changing it twice would be churn. |
-| "Stowlet needs an update for this site" shown for rate limits and outages  | The indexing session gives those cases their own state and message.               |
-| "Indexing 12/200" (one run's batch, not the history)                       | The indexing session reports progress over the whole history.                     |
-| Landing: "Search every conversation as you type" (newest 1,000 only today) | True once the indexing session removes the ceiling.                               |
-| Support: when the index is built and how long it takes                     | Depends on both the consent screen and the new indexing.                          |
+| "Stowlet needs an update for this site" shown for rate limits and outages  | Done in the indexing session (section 17).                                        |
+| "Indexing 12/200" (one run's batch, not the history)                       | Done in the indexing session (section 17).                                        |
+| Landing: "Search every conversation as you type" (newest 1,000 only today) | True since the indexing session removed the ceiling (section 17).                 |
+| Support: when the index is built and how long it takes                     | Done in the indexing session (section 17).                                        |
 | FAQ: "Updates ship through the Chrome Web Store"                           | Becomes true at launch.                                                           |
 | Store links                                                                | The launch-plumbing session adds one store URL value and "Coming soon" buttons.   |
 
@@ -608,3 +607,237 @@ move and M10, M11 and M14 by the text check.
   comes before installation; they are written in the last session of step 2 from this section.
 - **The privacy policy is still a draft for legal review.** The facts are now right; the legal
   wording has not been reviewed.
+
+## 17. Indexing a whole history politely (built 2026-12-30)
+
+### What was wrong
+
+From the launch audit (finding A4, answer 5):
+
+- Two requests were always in flight with no pause, and a run started on every navigation inside
+  the site, each time listing everything again.
+- "Too many requests" (HTTP 429) and server failures (5xx) were shown as "Stowlet needs an update
+  for this site", and the run carried on at full speed.
+- Only the newest 1,000 chats per site were ever listed, and only 200 were read per run. Older
+  chats were never indexed, and nothing said so.
+- "Indexing 12/200" counted one run's batch, not the history.
+
+### What it does now
+
+1. **Listing.** The site's conversation list is read one page at a time, most recently updated
+   first, with a pause after each page. Each page is stored as it arrives, so titles appear while
+   the listing is still going.
+2. **Reading.** Every conversation the saved index does not hold in its current version is read,
+   newest first, one at a time, with a pause after each. There is no limit per run and no limit
+   on the history.
+3. **Being told to slow down.** On "too many requests" it waits, tries the same request again,
+   and keeps a slower pace for the rest of the run. If the site keeps saying it, the run stops
+   and the panel says why.
+4. **Stopping and continuing.** A run that is cut short (tab closed, site refusing, consent
+   withdrawn) loses at most the last half minute of reading. The next run continues with what is
+   missing.
+
+### Decisions
+
+| Decision                                                                                                           | Why                                                                                                                                                                                                                                                                                                                 |
+| ------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| One request at a time                                                                                              | It is the simplest pace to reason about and the one a site is least likely to object to. Two tabs' worth of parallel requests bought little: the pause, not the request, takes most of the time.                                                                                                                    |
+| A pause of 1 second after each conversation and 0.3 seconds after each list page                                   | A list page is a light request that the site's own sidebar makes in quick succession; a conversation is a heavy one. These are starting values chosen to be gentle. **They have not been tried against the real sites**, and neither site publishes a limit. They are constants in one file (`lib/search/pace.ts`). |
+| The adapter lists one page per call; the sync loop decides when to ask for the next                                | Before, an adapter paged through the whole list inside one call, so nothing outside it could pause between pages, retry one page, show progress or stop. Now adapters only know how to ask, and one place (`indexer.ts` with `pace.ts`) knows when. This is also what removed the 1,000 ceiling.                    |
+| No ceiling on the history. A guard stops a listing at 100,000 chats                                                | The ceiling silently hid old chats. The guard is only against a site that never ends its list; no real history comes near it.                                                                                                                                                                                       |
+| A listing also ends when a page brings nothing it has not seen                                                     | Some Claude deployments ignore paging and return the whole list every time. This rule covers that and protects against looping.                                                                                                                                                                                     |
+| "Too many requests" and server failures have their own codes (`rate-limited`, `server-error`)                      | They mean "wait", not "the site changed". Mapping them to `needs-update` told users to wait for an update that would never come.                                                                                                                                                                                    |
+| On "too many requests": wait 5, 15, 30, 60, then 120 seconds, trying again after each; then stop the run           | About four minutes of patience in total. Longer than that and a person watching would rather be told. The site's own `Retry-After` is used instead when it sends one.                                                                                                                                               |
+| A `Retry-After` longer than 5 minutes stops the run at once                                                        | The site has said plainly that it will not answer soon. Holding a run open that long has no benefit over continuing at the next page load.                                                                                                                                                                          |
+| After each "too many requests" the pauses double for the rest of the run, up to 8 times                            | The site has shown where its limit is. Going back to the old pace would hit it again.                                                                                                                                                                                                                               |
+| On a server failure: two more tries (after 2 and 8 seconds), then that one conversation counts as unread           | A 5xx can be the whole site or one broken conversation. A conversation that always fails must not block everything older than it, so it is skipped, not waited on.                                                                                                                                                  |
+| Five conversations in a row with no answer (network or 5xx) stop the run                                           | That is the network or the site being down, and going through thousands of chats at 15 seconds each would be pointless.                                                                                                                                                                                             |
+| A conversation the parser cannot read is counted and skipped, and never stops the run                              | It is a problem with that conversation. The panel says how many could not be read.                                                                                                                                                                                                                                  |
+| A rate limit or a logged-out session stops the run immediately                                                     | Both are about the site or the session, not about one conversation.                                                                                                                                                                                                                                                 |
+| The sidebar fallback is not used when the site says to slow down                                                   | The fallback exists for when the list cannot be read. When the answer is "wait", reading the sidebar and then asking for conversations would be the opposite of waiting.                                                                                                                                            |
+| A session request that is told to slow down is reported as that, not as "log in"                                   | The old mapping told a signed-in user to log in.                                                                                                                                                                                                                                                                    |
+| Progress counts the whole history: "Indexing 1,240 of 5,000 chats"                                                 | It answers the question a user has: how much of my history can I search. It is the number of this site's chats stored and how many of them the index holds, so it is right across runs and page loads.                                                                                                              |
+| While waiting on the site, the line says so                                                                        | A counter that does not move for two minutes looks broken.                                                                                                                                                                                                                                                          |
+| After a run, the panel says how many chats could not be read                                                       | Otherwise "ready" would claim more than is true.                                                                                                                                                                                                                                                                    |
+| A whole listing happens the first time, when the Sync button is pressed, and when the last one is over a day old   | Only a whole listing shows which chats were deleted on the site. For a long history it is a hundred or more requests, too many for every page load.                                                                                                                                                                 |
+| Between whole listings, a listing stops at the first page that brings nothing new                                  | The list is ordered by last update, so once a page holds only known, unchanged chats, the rest is known too. On most page loads this is one request.                                                                                                                                                                |
+| The time of the last whole listing is kept per site in `chrome.storage.local`                                      | It is a small setting, not user data in the database, so it needs no migration. If it is lost, the next listing is simply a whole one.                                                                                                                                                                              |
+| Every run reads all conversations still missing from the index, not only the ones it listed                        | A short listing must still finish what an interrupted first run left.                                                                                                                                                                                                                                               |
+| Deleted chats are found by "not seen since this listing began", using the time the data layer itself wrote         | Sending 10,000 identifiers in one message to compare is avoided, and two clocks are never compared.                                                                                                                                                                                                                 |
+| The index is saved at most every 30 seconds during a run, and less often when a save is slow                       | See the measurement below: a save writes the whole index, which is seconds of work on a long history. The old rule (every 25 chats) would have spent a growing share of a long run saving. The rule now keeps saving to about a twentieth of the time.                                                              |
+| One tab per site syncs at a time, using the browser's Web Locks                                                    | Two open tabs would double the pace the site sees and read everything twice. The lock is per site, needs no permission, and the browser frees it when the tab closes. The other tab says "Another tab is indexing this site" and updates when that run ends.                                                        |
+| The end of a run is announced to other open panels                                                                 | So that the tab that did not sync shows the result.                                                                                                                                                                                                                                                                 |
+| The pauses are timed by the background worker, not by the page                                                     | See the experiment below: a tab that is not in front gets one timer a minute. The page asks the worker to wait, in pieces of at most 20 seconds so that no single message is long.                                                                                                                                  |
+| Folder export uses the same pauses and the same patience                                                           | Exporting a folder of 300 chats was the same burst of requests as indexing. If the site still refuses after every wait, the export stops and reports what it has.                                                                                                                                                   |
+| "Unable to reach the site" and "site is limiting requests" each have their own message; neither mentions an update | The messages now say what happened and what will happen next.                                                                                                                                                                                                                                                       |
+
+### One change to what was agreed
+
+On 2026-12-26 the decision was "sync on page load and on the Sync button, not on every
+navigation". Followed to the letter, that has a cost that was not pointed out at the time: a chat
+started just now would not appear in the panel until the page is reloaded, so it could not be put
+in a folder.
+
+What was built: a navigation never starts a sync, **except** when the address shows a chat Stowlet
+does not know. Then it looks once, eight seconds later, at the newest page of the list. That is
+one request for a new chat, and it is done at most once per chat per page load.
+
+Known limit: the site may still call the chat "New chat" at that moment. The real title arrives at
+the next page load.
+
+This is Claude's judgment, not a decision Maria made. To go back to the strict rule, remove the
+`navigated()` look-up in `stowletStore.ts`.
+
+### Measurement: the search index on a large history
+
+`pnpm --filter @stowlet/extension measure:index` builds a made-up history and measures MiniSearch
+and the JSON form Stowlet stores. No real conversation is involved. The text is generated with
+the word-frequency pattern of natural language; a chat averages about 3,100 words. Run in Node on
+Maria's Mac on 2026-12-30:
+
+| Chats  | One save: building the JSON | Saved size | Load after the worker restarts | One search  | Memory held by the index |
+| ------ | --------------------------- | ---------- | ------------------------------ | ----------- | ------------------------ |
+| 1,000  | 1.3 s                       | 19 MB      | 0.5 s                          | under 0.1 s | about 130 MB             |
+| 5,000  | 4.0 s                       | 85 MB      | 2.0 s                          | under 0.1 s | about 370 MB             |
+| 10,000 | 8.8 s                       | 170 MB     | 4.7 s                          | 0.1 s       | about 680 MB             |
+
+How to read it:
+
+- **It leans pessimistic.** The made-up text has about 1,600 different words per chat. Real
+  conversations repeat themselves more, and the index grows with different words, so real numbers
+  are likely lower. By how much is not known.
+- **It leaves out the write to disk.** IndexedDB in Chrome comes on top of the save time.
+- **Searching is fast at every size.** The cost is in saving, loading and memory.
+- **Loading matters more than it looks.** Chrome stops the background worker after about 30
+  seconds without work. The first search after that loads the whole index again: half a second
+  at 1,000 chats, two seconds at 5,000.
+
+What was done about it now: the save rule above. With the old rule, a first index of 5,000 chats
+would have saved 200 times, each writing tens of megabytes.
+
+What was not done, and is a decision for Maria (below): the stored form itself.
+
+### Experiment: timers in a tab that is not in front
+
+Question: if the pauses were timed by the page, what happens when the user switches to another tab
+during a long first index? A plain test page (no extension, no real site) ran a chain of
+one-second timers in a tab that was then put behind another.
+
+Result: after the tab had been hidden for some minutes, the timer fired exactly once a minute, six
+minutes in a row. This matches Chrome's documented behaviour (timers in hidden tabs are grouped to
+one a minute after five minutes). The run was disturbed by the computer going to sleep, so the
+early minutes are not usable; the once-a-minute part is clear.
+
+Consequence: with page timers, a first index would drop to one chat a minute as soon as the user
+looked at another tab. So the pauses are timed in the background worker, which is not slowed.
+
+Not verified: the cure itself in a hidden tab on a real site. It needs a long history and several
+minutes, and is in the hand checks below.
+
+### Not done, with reasons
+
+| Left out                                                          | Why                                                                                                                                                                                                                |
+| ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Remembering which chats failed, so they are not tried on each run | It would add a field to stored conversations, which needs a migration (rule 2). The cost of not having it is bounded: one paced request per failing chat per sync.                                                 |
+| Carrying on by itself after the site refused for four minutes     | A run that keeps knocking after being told no is what gets an extension noticed. It continues at the next page load or on Sync.                                                                                    |
+| Setting the pace from the remote config file                      | It would let the pace be slowed for everyone without a store review if a site tightens its limits. Worth having, small to build, but it is a change to what the config file can do, so it is listed as a decision. |
+| Running the reading from the background worker                    | Requests must come from the chat site's page to carry the session, so indexing needs an open tab. Changing that is a different architecture.                                                                       |
+| Changing how the index is stored                                  | A change to stored data needs a migration and a decision; see below.                                                                                                                                               |
+| The demo recorder                                                 | It waits up to 25 seconds for the panel to be "ready". With paced indexing a signed-in profile with a real history stays "syncing" far longer. It was not changed blind; it needs a run on a signed-in profile.    |
+
+### Verified by
+
+- Unit tests (`test/unit/indexing.test.ts`, 25 tests) with a made-up site and a clock that only
+  moves when something sleeps: a 230-chat history is listed and indexed over five pages; progress
+  is over the whole history; one request at a time with the exact pauses; a short listing is one
+  request and still finishes what an interrupted run left; nothing is removed except by a whole
+  listing; the waits, the retries and the slower pace after "too many requests"; `Retry-After`;
+  stopping when the site keeps refusing, with what was indexed kept; one failing conversation
+  does not block the rest; stopping when nothing answers; no request after being told to stop;
+  when the panel lists everything and when only the newest page; a new chat is looked for once;
+  a second tab leaves the reading to the first.
+- Adapter tests: one page per call, the cursor, each status mapped to its code, `Retry-After`
+  read, no sidebar fallback when told to slow down.
+- Data-layer tests: what counts as news in a page, the stale list across the whole site, pruning
+  by "not seen since", the save rule with a controlled clock.
+- An end-to-end test in a real browser with two tabs: the first shows "Indexing n of 5 chats",
+  the second says another tab is indexing and makes no requests, and shows the result when the
+  first is done. This also confirms that the lock is shared between tabs.
+- **Not verified on the real sites:** the pace against real limits, what the sites send with a
+  429, the title of a just-started chat, and indexing in a hidden tab.
+
+### Hand checks for Maria
+
+1. On a site with your own history: after agreeing, the line reads "Finding your chats…" and
+   then "Indexing n of N chats", and N is your real number of chats, above 1,000 if you have more.
+2. Switch to another tab for ten minutes and come back: the count has gone up by several hundred,
+   not by ten.
+3. Open the same site in a second tab while it runs: it says another tab is indexing.
+4. Start a new chat: it appears in the panel within about ten seconds.
+5. Reload the page when indexing is finished: the panel is ready almost at once.
+
+If the site answers "too many requests" during check 1, the panel will say so. That would mean
+the pace is too fast for that site, and the two numbers in `pace.ts` are the ones to raise.
+
+### Decisions for Maria
+
+- **How the index is stored.** One JSON string works to a few thousand chats and becomes heavy
+  beyond: seconds to save and to load, and hundreds of megabytes of memory at 10,000. Options:
+  (a) leave it for launch and state a supported size; (b) drop the double encoding of the stored
+  string, a small saving that needs a migration; (c) split the index into pieces so that a save
+  writes one piece and a search loads lazily, which is the real fix and a larger piece of work.
+  Recommendation: (a) for launch, and (c) before step 4, which changes the index anyway (one
+  entry per message). Measure a real history first, with the hand checks above.
+- **The pace.** One conversation a second means a thousand chats take at least a quarter of an
+  hour. Faster is possible but untested against the sites.
+- **The pace in the remote config.** See "Not done".
+- **The new-chat look-up on navigation.** See "One change to what was agreed".
+
+## 18. Review for code that earns nothing (2026-12-30)
+
+Maria asked for a pass over the whole app for over-engineering. Every source file in
+`extension/`, `shared/` and `web/` was read, and `knip` was run once with `pnpm dlx` (not
+installed) to list unused files and exports. The code was already close to what it needs; this
+is what went, and what was left on purpose.
+
+### Removed
+
+No behaviour, stored data, permission, request or copy changed.
+
+| What                                                                | Why it earned nothing                                                                                                                     |
+| ------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `moveFolder`, `listPinned`, `setConversationTags` in `db/`          | Features with tests and no caller: the panel cannot move a folder, reads pins from the snapshot, and tags one at a time with `toggleTag`. |
+| `getItem`, `listItemsInFolder`, `getConversationMeta` in `db/`      | Only tests called them. The tests now read the tables directly.                                                                           |
+| `listConversationMeta()` without a site                             | Never called that way; the site is now required.                                                                                          |
+| `color` on `createFolder` and `createTag`                           | Never passed; colours are assigned in turn and changed with `setFolderColor`.                                                             |
+| `lib/id.ts`                                                         | A fallback for a browser without `crypto.randomUUID`, which Chrome and Node both have. Callers use it directly.                           |
+| `log.debug`                                                         | Never called.                                                                                                                             |
+| `url` and `fetchImpl` on `getRemoteConfig`, `now` on `writeConsent` | Never passed, not even by a test.                                                                                                         |
+| `delayMs` on the mock adapter                                       | Never passed.                                                                                                                             |
+| `align` and the second `trigger` argument on `Menu`                 | Every menu is right-aligned and none used the argument.                                                                                   |
+| `ghost` button style on the site                                    | Never used.                                                                                                                               |
+| Seven `export` keywords                                             | Used only inside their own file.                                                                                                          |
+
+Two small tidy-ups in passing: the single-chat export splits the key with
+`splitConversationKey` like the rest of the store, and the search list builds its rows in one
+step.
+
+### Left on purpose
+
+- **`getSidebarMount()`** on the adapter contract and in three adapters. Nothing calls it. It
+  is kept for the docked panel (a Phase 2 item Maria recorded). Removing it is safe and small
+  if that plan is dropped.
+- **Gemini and Grok** in `VENDOR_IDS`, `VENDOR_NAMES` and the config defaults. Placeholders for
+  the Phase 2 adapters; the remote config already names them.
+- **Two database indexes nothing queries any more** (`pinned` and `[vendorId+pinned]`). Dropping
+  an index is a schema change, which needs a migration and an upgrade test (rule 2). Not worth
+  one by itself; drop them with the next migration.
+- **The JPEG size reader on the home page** (`jpegSize` in `web/src/app/page.tsx`). It exists so
+  an optional `public/claude.jpg` gets its layout space; that file is not there, so the code
+  and its section are dormant. Either record the still or delete both.
+- **`web/neon.ts` with `@neon/config` and `@neon/env`.** Not imported by the site. Removing
+  dependencies is Maria's call (rule 1 covers adding; the spirit is the same).
+- **Test seams that are used**: `fetchImpl` and `url` on the license check, `now` on the data
+  layer, the pacer and the store, `win` and `fetchImpl` on the adapters.
+- **The demo recorder** (`extension/scripts/record-demo.mjs`, 736 lines). Tooling, not shipped;
+  not reviewed line by line.

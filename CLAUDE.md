@@ -55,10 +55,12 @@ extension/src/entrypoints/             background.ts, stowlet.content/ (panel), 
 ```
 
 Data flow: content script resolves an adapter → store `init()` reads a snapshot from the
-background → `sync()` lists conversations via the adapter and hands the list to the data layer
-(`syncBegin`), which upserts metadata and answers with the conversations whose `updatedAt` moved
-(`indexedUpdatedAt`); the page fetches each one and hands it over (`syncConversation`), and the
-background indexes it and saves. Navigation triggers `sync()`.
+background → `sync()` runs `syncVendor` (`lib/search/indexer.ts`): it lists conversations page by
+page through the adapter and hands each page to the data layer (`syncPage`), then asks which
+conversations the saved index does not hold in their current version (`syncBegin`), fetches each
+one and hands it over (`syncConversation`); the background indexes it and saves. A sync runs on
+page load and on the Sync button. A navigation does not start one, except a single look for a
+chat that is not known yet (a new chat).
 
 Where data lives: the database and the search index are in the extension's own storage
 (`chrome-extension://<id>`), never in the chat site's. A content script cannot open that
@@ -82,11 +84,18 @@ the actual file download with an anchor element, so no `downloads` permission.
 - Every adapter call returns `AdapterResult`, never throws. Unexpected payload
   shape → `needs-update`. 401/403 → `unauthenticated`. The panel shows a banner
   for these states and keeps working on already indexed data.
-- `listConversations()` returns `{ items, complete }`. `complete` is true only when
-  the items are the vendor's whole list (every page fetched). A DOM fallback or a
-  paging run that stopped early is `complete: false`. The indexer deletes local
-  records (metadata, folder membership, search index) of conversations missing
-  from a complete list; it never prunes from a partial one.
+- `listConversations(cursor?)` returns one page: `{ items, next, partial? }`. An adapter makes
+  one list request per call and never waits or retries; pacing, retrying and deciding when to
+  stop belong to `lib/search/indexer.ts` and `lib/search/pace.ts`, which every loop over
+  conversations must go through (indexing and folder export do). A DOM fallback is
+  `partial: true`. The indexer deletes local records (metadata, folder membership, search index)
+  only after a listing that reached the end of the vendor's list; never after a partial one or
+  one that stopped early.
+- HTTP 429 → `rate-limited`, 5xx → `server-error`, both with the site's `Retry-After` when
+  sent. They mean "wait", never `needs-update`. There is no limit on the size of a history, and
+  one tab per site syncs at a time (`syncLock`). The pauses of a sync are timed by the background
+  worker (`data.wait`), because a hidden tab's own timers fire once a minute. Reasons and
+  measurements: `docs/technical-decisions.md`, section 17.
 - A conversation is marked as indexed (`indexedUpdatedAt`) only in the transaction that saves
   the index holding it (`commitIndex`). If the stored index is missing or unreadable, all
   markers are cleared. A marker must never claim more than the saved index contains.
@@ -246,6 +255,7 @@ pnpm --filter @stowlet/extension dev        # WXT dev server
 pnpm --filter @stowlet/extension build:e2e  # bundle with the localhost match
 pnpm demo:record                            # scripted landing-page demo video (see README)
 pnpm demo:stills                            # feature stills for the landing page from the mock page
+pnpm --filter @stowlet/extension measure:index  # search index size and timings on a made-up history
 ```
 
 ## Phase 2 TODOs (not built yet)
