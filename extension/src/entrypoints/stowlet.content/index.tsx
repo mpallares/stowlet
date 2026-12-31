@@ -161,7 +161,8 @@ export default defineContentScript({
       clearTimeout(themeTimer);
     });
 
-    await store.getState().init();
+    // Everything below is set up before `init()`, which only returns once the first sync is over,
+    // and on a long history that is many minutes: a withdrawn agreement must stop it at once.
 
     // The background writes the license to storage when a key is saved or re-checked.
     // Another panel (another tab, or the other site) changed folders, tags, pins or notes.
@@ -177,12 +178,16 @@ export default defineContentScript({
       }
     };
     browser.storage.onChanged.addListener(onStorage);
-    ctx.onInvalidated(() => browser.storage.onChanged.removeListener(onStorage));
+    ctx.onInvalidated(() => {
+      // Once the extension is gone, touching its storage API throws; the listener went with it.
+      if (!extensionGone()) browser.storage.onChanged.removeListener(onStorage);
+    });
 
     // Watching the address is reading the page too, so it only runs while the user agrees.
     let stopWatching: (() => void) | null = null;
     const followConsent = (): void => {
-      const agreed = store.getState().status !== 'needs-consent';
+      const { status } = store.getState();
+      const agreed = status !== 'booting' && status !== 'needs-consent';
       if (agreed && !stopWatching) {
         stopWatching = adapter.observeNavigation(() => store.getState().navigated());
       } else if (!agreed && stopWatching) {
@@ -196,6 +201,8 @@ export default defineContentScript({
       unsubscribe();
       stopWatching?.();
     });
+
+    await store.getState().init();
   },
 });
 

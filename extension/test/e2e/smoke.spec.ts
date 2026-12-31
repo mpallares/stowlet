@@ -411,3 +411,19 @@ test('one tab reads the site at a time, and progress counts the whole history', 
   await second.getByTestId('search-input').fill('Sourdough');
   await expect(second.getByTestId('conversation-link')).toHaveCount(1);
 });
+
+test('turning reading off stops a first index that is still running', async ({ context }) => {
+  const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent('serviceworker'));
+  const page = await context.newPage();
+  await page.goto('/');
+  await expect(page.getByTestId('sync-progress')).toContainText(/Indexing \d of 5 chats/, {
+    timeout: 15_000,
+  });
+  // What the popup's button does. The paced index needs several more seconds; the panel must
+  // not wait for it.
+  await worker.evaluate("chrome.storage.local.remove('consent')");
+  await expect(page.getByTestId('status')).toHaveAttribute('data-status', 'needs-consent', {
+    timeout: 2_000,
+  });
+  await expect(page.getByTestId('consent')).toBeVisible();
+});
