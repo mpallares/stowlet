@@ -6,16 +6,19 @@ type Meta = Record<string, string | number | boolean | null | undefined>;
 
 const PREFIX = '[stowlet]';
 
+/** As text, because Chrome's extension error page shows an object only as "[object Object]". */
+const text = (meta?: Meta): string => (meta ? JSON.stringify(meta) : '');
+
 export const log = {
   info(scope: string, event: string, meta?: Meta): void {
-    console.info(PREFIX, scope, event, meta ?? '');
+    console.info(PREFIX, scope, event, text(meta));
   },
   warn(scope: string, event: string, meta?: Meta): void {
-    console.warn(PREFIX, scope, event, meta ?? '');
+    console.warn(PREFIX, scope, event, text(meta));
   },
   /** Pass only `error.name`/code, never `error.message` from fetch bodies. */
   error(scope: string, event: string, meta?: Meta): void {
-    console.error(PREFIX, scope, event, meta ?? '');
+    console.error(PREFIX, scope, event, text(meta));
   },
 };
 
