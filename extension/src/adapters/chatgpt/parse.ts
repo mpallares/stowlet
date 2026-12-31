@@ -23,7 +23,7 @@ export function parseAccessToken(raw: unknown): string | null {
 
 export interface ConversationsPage {
   items: ConversationSummary[];
-  total: number;
+  total: number | null;
 }
 
 export function parseConversationsPage(raw: unknown): ConversationsPage | null {
@@ -38,7 +38,7 @@ export function parseConversationsPage(raw: unknown): ConversationsPage | null {
       updatedAt: secondsToMs(entry['update_time']),
     });
   }
-  const total = typeof raw['total'] === 'number' ? raw['total'] : items.length;
+  const total = typeof raw['total'] === 'number' ? raw['total'] : null;
   return { items, total };
 }
 

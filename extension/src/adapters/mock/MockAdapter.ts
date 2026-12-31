@@ -1,10 +1,11 @@
 import {
   adapterErr,
   adapterOk,
+  type AdapterError,
   type AdapterResult,
   type ColorScheme,
   type Conversation,
-  type ConversationList,
+  type ConversationPage,
   type VendorAdapter,
 } from '@stowlet/shared';
 import { pageColorScheme } from '../common';
@@ -16,10 +17,10 @@ interface MockFixtures {
 
 export interface MockAdapterOptions {
   conversations?: Conversation[];
-  /** Simulated latency in ms. */
-  delayMs?: number;
   /** Force every call to fail with this code (for UI states). */
   failWith?: 'needs-update' | 'unauthenticated' | 'network';
+  /** Conversations per list page. Without it the whole list is one page. */
+  pageSize?: number;
   win?: Window;
 }
 
@@ -29,18 +30,22 @@ export class MockAdapter implements VendorAdapter {
   readonly displayName = 'Mock';
 
   private readonly conversations: Map<string, Conversation>;
-  private readonly delayMs: number;
   private readonly failWith: MockAdapterOptions['failWith'];
   private readonly win: Window | null;
+  private readonly pageSize: number | null;
   calls = { list: 0, get: 0 };
-  /** Test helper: report the list as partial (like a DOM fallback) so sync must not prune. */
-  listComplete = true;
+  /** Test helper: answer like a DOM fallback, so sync must not prune. */
+  listPartial = false;
+  /** Test helper: each coming call of that kind fails with the next error here, then succeeds. */
+  failNext: { list: AdapterError[]; get: AdapterError[] } = { list: [], get: [] };
+  /** Test helper: these conversations always fail to load with this error. */
+  broken = new Map<string, AdapterError>();
 
   constructor(opts: MockAdapterOptions = {}) {
     const source = opts.conversations ?? (fixtures as MockFixtures).conversations;
     this.conversations = new Map(source.map((c) => [c.id, c]));
-    this.delayMs = opts.delayMs ?? 0;
     this.failWith = opts.failWith;
+    this.pageSize = opts.pageSize ?? null;
     this.win = opts.win ?? (typeof window !== 'undefined' ? window : null);
   }
 
@@ -73,20 +78,29 @@ export class MockAdapter implements VendorAdapter {
     return () => this.win?.removeEventListener('hashchange', handler);
   }
 
-  async listConversations(): Promise<AdapterResult<ConversationList>> {
+  async listConversations(cursor?: string): Promise<AdapterResult<ConversationPage>> {
     this.calls.list += 1;
-    await this.wait();
     if (this.failWith) return adapterErr(this.failWith, 'Mock failure');
-    const items = [...this.conversations.values()]
+    const failure = this.failNext.list.shift();
+    if (failure) return { ok: false, error: failure };
+    const all = [...this.conversations.values()]
       .map(({ id, title, createdAt, updatedAt }) => ({ id, title, createdAt, updatedAt }))
       .sort((a, b) => b.updatedAt - a.updatedAt);
-    return adapterOk({ items, complete: this.listComplete });
+    if (this.listPartial) return adapterOk({ items: all, next: null, partial: true });
+    const size = this.pageSize ?? Math.max(1, all.length);
+    const offset = Number.parseInt(cursor ?? '0', 10) || 0;
+    const end = offset + size;
+    return adapterOk({
+      items: all.slice(offset, end),
+      next: end < all.length ? String(end) : null,
+    });
   }
 
   async getConversation(id: string): Promise<AdapterResult<Conversation>> {
     this.calls.get += 1;
-    await this.wait();
     if (this.failWith) return adapterErr(this.failWith, 'Mock failure');
+    const failure = this.failNext.get.shift() ?? this.broken.get(id);
+    if (failure) return { ok: false, error: failure };
     const c = this.conversations.get(id);
     return c ? adapterOk(structuredClone(c)) : adapterErr('not-found', 'No such conversation');
   }
@@ -102,9 +116,5 @@ export class MockAdapter implements VendorAdapter {
   /** Test helper: simulate the user deleting a chat on the vendor's site. */
   remove(id: string): void {
     this.conversations.delete(id);
-  }
-
-  private wait(): Promise<void> {
-    return this.delayMs > 0 ? new Promise((r) => setTimeout(r, this.delayMs)) : Promise.resolve();
   }
 }

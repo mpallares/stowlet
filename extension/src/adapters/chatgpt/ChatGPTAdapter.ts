@@ -4,13 +4,14 @@ import {
   type AdapterResult,
   type ColorScheme,
   type Conversation,
-  type ConversationList,
+  type ConversationPage,
   type ConversationSummary,
   type VendorAdapter,
 } from '@stowlet/shared';
 import { log } from '@/lib/log';
 import {
   conversationIdIn,
+  failure,
   getJson,
   pageColorScheme,
   sidebarConversations,
@@ -63,15 +64,15 @@ export class ChatGPTAdapter implements VendorAdapter {
     return watchUrl(this.win, cfg.navigationPollMs, cb);
   }
 
-  async listConversations(): Promise<AdapterResult<ConversationList>> {
-    const viaApi = await this.listViaApi();
-    if (viaApi.ok) return viaApi;
+  async listConversations(cursor?: string): Promise<AdapterResult<ConversationPage>> {
+    const viaApi = await this.listViaApi(cursor);
+    // The sidebar can stand in for the first page when the list cannot be read. Not when the
+    // site says to slow down: then the answer is to wait.
+    if (viaApi.ok || cursor !== undefined || viaApi.error.code === 'rate-limited') return viaApi;
     const viaDom = this.listViaDom();
-    if (viaDom.length > 0) {
-      log.warn('chatgpt', 'list-fallback-dom', { code: viaApi.error.code, count: viaDom.length });
-      return adapterOk({ items: viaDom, complete: false });
-    }
-    return viaApi;
+    if (viaDom.length === 0) return viaApi;
+    log.warn('chatgpt', 'list-fallback-dom', { code: viaApi.error.code, count: viaDom.length });
+    return adapterOk({ items: viaDom, next: null, partial: true });
   }
 
   async getConversation(id: string): Promise<AdapterResult<Conversation>> {
@@ -84,21 +85,16 @@ export class ChatGPTAdapter implements VendorAdapter {
 
   // ---- internals ------------------------------------------------------------
 
-  private async listViaApi(): Promise<AdapterResult<ConversationList>> {
-    const all: ConversationSummary[] = [];
-    for (let page = 0; page < cfg.maxPages; page += 1) {
-      const offset = page * cfg.pageSize;
-      const res = await this.authedJson(cfg.endpoints.conversations(offset, cfg.pageSize));
-      if (!res.ok) return all.length > 0 ? adapterOk({ items: all, complete: false }) : res;
-      const parsed = parseConversationsPage(res.value);
-      if (!parsed) return adapterErr('needs-update', 'Conversation list has an unexpected shape');
-      all.push(...parsed.items);
-      if (parsed.items.length < cfg.pageSize || all.length >= parsed.total) {
-        return adapterOk({ items: all, complete: true });
-      }
-    }
-    // Ran out of pages before the vendor did.
-    return adapterOk({ items: all, complete: false });
+  private async listViaApi(cursor?: string): Promise<AdapterResult<ConversationPage>> {
+    const offset = Number.parseInt(cursor ?? '0', 10) || 0;
+    const res = await this.authedJson(cfg.endpoints.conversations(offset, cfg.pageSize));
+    if (!res.ok) return res;
+    const parsed = parseConversationsPage(res.value);
+    if (!parsed) return adapterErr('needs-update', 'Conversation list has an unexpected shape');
+    const end = offset + cfg.pageSize;
+    const last =
+      parsed.items.length < cfg.pageSize || (parsed.total !== null && end >= parsed.total);
+    return adapterOk({ items: parsed.items, next: last ? null : String(end) });
   }
 
   private listViaDom(): ConversationSummary[] {
@@ -112,8 +108,13 @@ export class ChatGPTAdapter implements VendorAdapter {
   private async getToken(): Promise<AdapterResult<string>> {
     if (this.token && this.token.expiresAt > Date.now()) return adapterOk(this.token.value);
     const res = await this.json(cfg.endpoints.session);
-    if (!res.ok)
-      return adapterErr(res.status === 0 ? 'network' : 'unauthenticated', 'Could not read session');
+    if (!res.ok) {
+      const failed = failure(res, cfg.displayName);
+      // Any other refusal of the session request means there is no usable session.
+      return failed.ok || ['network', 'rate-limited', 'server-error'].includes(failed.error.code)
+        ? failed
+        : adapterErr('unauthenticated', 'Could not read session');
+    }
     const token = parseAccessToken(res.body);
     if (!token) return adapterErr('unauthenticated', 'Not logged in to ChatGPT');
     this.token = { value: token, expiresAt: Date.now() + cfg.tokenTtlMs };
@@ -125,13 +126,8 @@ export class ChatGPTAdapter implements VendorAdapter {
     if (!token.ok) return token;
     const res = await this.json(path, token.value);
     if (res.ok) return adapterOk(res.body);
-    if (res.status === 401 || res.status === 403) {
-      this.token = null;
-      return adapterErr('unauthenticated', 'ChatGPT rejected the session');
-    }
-    if (res.status === 404) return adapterErr('not-found', 'Conversation not found');
-    if (res.status === 0) return adapterErr('network', 'Network error');
-    return adapterErr('needs-update', `ChatGPT API responded with ${res.status}`);
+    if (res.status === 401 || res.status === 403) this.token = null;
+    return failure(res, cfg.displayName);
   }
 
   private json(path: string, bearer?: string): Promise<JsonResponse> {

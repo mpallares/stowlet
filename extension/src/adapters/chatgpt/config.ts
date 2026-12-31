@@ -24,9 +24,8 @@ export const chatgptConfig = {
     conversation: (id: string): string => `/backend-api/conversation/${encodeURIComponent(id)}`,
   },
 
-  /** Paging for the conversation list. */
+  /** Conversations per request to the list. */
   pageSize: 50,
-  maxPages: 20,
   /** Keep the bearer token in memory for this long. */
   tokenTtlMs: 10 * 60 * 1000,
   requestTimeoutMs: 15_000,

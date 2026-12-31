@@ -20,15 +20,17 @@ export interface ConversationSummary {
   updatedAt: number;
 }
 
-/** Result of listing a vendor's conversations. */
-export interface ConversationList {
+/** One page of a vendor's conversation list. */
+export interface ConversationPage {
   items: ConversationSummary[];
+  /** Cursor for the following page; null when this page is the last one. */
+  next: string | null;
   /**
-   * True when `items` is the vendor's whole list. False for partial sources such
-   * as a DOM fallback or a paging run that stopped early. Only a complete list
-   * may be used to delete local records of conversations the vendor no longer has.
+   * True when the items did not come from the vendor's list but from a partial source, such as
+   * the links in the site's own sidebar. Such a page says nothing about what else exists, so it
+   * must never be used to delete local records.
    */
-  complete: boolean;
+  partial?: boolean;
 }
 
 export interface Conversation extends ConversationSummary {

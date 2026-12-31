@@ -1,4 +1,9 @@
-import type { ColorScheme, ConversationSummary } from '@stowlet/shared';
+import {
+  adapterErr,
+  type AdapterResult,
+  type ColorScheme,
+  type ConversationSummary,
+} from '@stowlet/shared';
 import { errorKind, log } from '@/lib/log';
 
 /**
@@ -11,8 +16,13 @@ export function isRecord(v: unknown): v is Record<string, unknown> {
 }
 
 /** `status` is 0 when the request never got an answer (offline, timeout, bad JSON). */
-export type JsonResponse =
-  { ok: true; status: number; body: unknown } | { ok: false; status: number };
+export interface JsonFailure {
+  ok: false;
+  status: number;
+  /** The wait the site asked for in its `Retry-After` header, when it sent one. */
+  retryAfterMs?: number;
+}
+export type JsonResponse = { ok: true; status: number; body: unknown } | JsonFailure;
 
 /** GET with the user's session cookies. Never throws. */
 export async function getJson(
@@ -27,13 +37,48 @@ export async function getJson(
       headers: opts.headers,
       signal: AbortSignal.timeout(opts.timeoutMs),
     });
-    if (!response.ok) return { ok: false, status: response.status };
+    if (!response.ok) {
+      const failed: JsonFailure = { ok: false, status: response.status };
+      const wait = retryAfterMs(response.headers.get('retry-after'), Date.now());
+      if (wait !== null) failed.retryAfterMs = wait;
+      return failed;
+    }
     const body: unknown = await response.json();
     return { ok: true, status: response.status, body };
   } catch (e) {
     log.warn(opts.logScope, 'request-failed', { kind: errorKind(e) });
     return { ok: false, status: 0 };
   }
+}
+
+/** `Retry-After` is either a number of seconds or a date. Null when absent or unreadable. */
+export function retryAfterMs(header: string | null, now: number): number | null {
+  if (header === null || header.trim() === '') return null;
+  const seconds = Number(header);
+  if (Number.isFinite(seconds)) return Math.max(0, Math.round(seconds * 1000));
+  const at = Date.parse(header);
+  return Number.isNaN(at) ? null : Math.max(0, at - now);
+}
+
+/**
+ * What a failed request means, the same for every site. "Too many requests" and a server
+ * failure get their own codes so the caller can wait and try again instead of reporting that
+ * the site changed.
+ */
+export function failure(res: JsonFailure, site: string): AdapterResult<never> {
+  const { status } = res;
+  if (status === 0) return adapterErr('network', 'Network error');
+  if (status === 401 || status === 403) {
+    return adapterErr('unauthenticated', `${site} rejected the session`);
+  }
+  if (status === 404) return adapterErr('not-found', 'Not found');
+  if (status === 429) {
+    return adapterErr('rate-limited', `${site} asked to slow down`, res.retryAfterMs);
+  }
+  if (status >= 500) {
+    return adapterErr('server-error', `${site} responded with ${status}`, res.retryAfterMs);
+  }
+  return adapterErr('needs-update', `${site} responded with ${status}`);
 }
 
 /**

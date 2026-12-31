@@ -3,7 +3,10 @@ import { ChatGPTAdapter } from '@/adapters/chatgpt/ChatGPTAdapter';
 import { ClaudeAdapter } from '@/adapters/claude/ClaudeAdapter';
 import { sidebarConversations, watchUrl } from '@/adapters/common';
 
-type Route = (url: URL, init: RequestInit) => { status: number; body?: unknown };
+type Route = (
+  url: URL,
+  init: RequestInit,
+) => { status: number; body?: unknown; headers?: Record<string, string> };
 
 /** A `fetch` that answers from `route` and records what was asked. */
 function fakeFetch(route: Route) {
@@ -15,9 +18,12 @@ function fakeFetch(route: Route) {
       headers: init.headers as Record<string, string>,
       credentials: init.credentials,
     });
-    const { status, body } = route(url, init);
+    const { status, body, headers } = route(url, init);
     return Promise.resolve(
-      new Response(body === undefined ? null : JSON.stringify(body), { status }),
+      new Response(body === undefined ? null : JSON.stringify(body), {
+        status,
+        ...(headers ? { headers } : {}),
+      }),
     );
   }) as typeof fetch;
   return { impl, calls };
@@ -104,7 +110,7 @@ describe('ChatGPTAdapter', () => {
     total,
   });
 
-  it('reads the token once, sends it as a bearer header and pages the list', async () => {
+  it('reads the token once, sends it as a bearer header and lists one page per call', async () => {
     const f = fakeFetch((url) => {
       if (url.pathname === '/api/auth/session') return { status: 200, body: { accessToken: 'T' } };
       return {
@@ -113,9 +119,12 @@ describe('ChatGPTAdapter', () => {
       };
     });
     const adapter = new ChatGPTAdapter(fakeWindow().win, f.impl);
-    const result = await adapter.listConversations();
-    expect(result.ok && result.value.complete).toBe(true);
-    expect(result.ok && result.value.items).toHaveLength(60);
+    const first = await adapter.listConversations();
+    expect(first.ok && first.value.items).toHaveLength(50);
+    expect(first.ok && first.value.next).toBe('50');
+    const second = await adapter.listConversations('50');
+    expect(second.ok && second.value.items).toHaveLength(10);
+    expect(second.ok && second.value.next).toBeNull();
     expect(f.calls.map((c) => c.path)).toEqual([
       '/api/auth/session',
       '/backend-api/conversations?offset=0&limit=50&order=updated',
@@ -126,19 +135,45 @@ describe('ChatGPTAdapter', () => {
     expect(f.calls.every((c) => c.credentials === 'include')).toBe(true);
   });
 
-  it('maps a rejected session to unauthenticated and other statuses to needs-update', async () => {
-    const answer = (status: number) =>
+  it('goes on past a full page when the site gives no total', async () => {
+    const f = fakeFetch((url) =>
+      url.pathname === '/api/auth/session'
+        ? { status: 200, body: { accessToken: 'T' } }
+        : { status: 200, body: { items: page(50, 0).items } },
+    );
+    const result = await new ChatGPTAdapter(fakeWindow().win, f.impl).listConversations('1000');
+    expect(result.ok && result.value.next).toBe('1050');
+  });
+
+  it('tells apart a rejected session, a missing chat, a request to slow down and a failing site', async () => {
+    const answer = (status: number, headers?: Record<string, string>) =>
       new ChatGPTAdapter(
         fakeWindow().win,
         fakeFetch((url) =>
           url.pathname === '/api/auth/session'
             ? { status: 200, body: { accessToken: 'T' } }
-            : { status },
+            : { status, ...(headers ? { headers } : {}) },
         ).impl,
       ).getConversation(ID_A);
     expect(await answer(401)).toMatchObject({ ok: false, error: { code: 'unauthenticated' } });
     expect(await answer(404)).toMatchObject({ ok: false, error: { code: 'not-found' } });
-    expect(await answer(500)).toMatchObject({ ok: false, error: { code: 'needs-update' } });
+    expect(await answer(400)).toMatchObject({ ok: false, error: { code: 'needs-update' } });
+    expect(await answer(500)).toMatchObject({ ok: false, error: { code: 'server-error' } });
+    const limited = await answer(429);
+    expect(limited).toMatchObject({ ok: false, error: { code: 'rate-limited' } });
+    expect(!limited.ok && limited.error.retryAfterMs).toBeUndefined();
+    expect(await answer(429, { 'retry-after': '30' })).toMatchObject({
+      ok: false,
+      error: { code: 'rate-limited', retryAfterMs: 30_000 },
+    });
+  });
+
+  it('reports a session request that was told to slow down as that, not as logged out', async () => {
+    const adapter = new ChatGPTAdapter(fakeWindow().win, fakeFetch(() => ({ status: 429 })).impl);
+    expect(await adapter.getConversation(ID_A)).toMatchObject({
+      ok: false,
+      error: { code: 'rate-limited' },
+    });
   });
 
   it('falls back to the sidebar, as a partial list, when the API fails', async () => {
@@ -149,8 +184,23 @@ describe('ChatGPTAdapter', () => {
       ok: true,
       value: {
         items: [{ id: ID_A, title: 'From the sidebar', createdAt: 0, updatedAt: 0 }],
-        complete: false,
+        next: null,
+        partial: true,
       },
+    });
+  });
+
+  it('does not fall back to the sidebar when told to slow down, or for a later page', async () => {
+    const w = fakeWindow({ links: [[`/c/${ID_A}`, 'From the sidebar']] });
+    const limited = new ChatGPTAdapter(w.win, fakeFetch(() => ({ status: 429 })).impl);
+    expect(await limited.listConversations()).toMatchObject({
+      ok: false,
+      error: { code: 'rate-limited' },
+    });
+    const failing = new ChatGPTAdapter(w.win, fakeFetch(() => ({ status: 500 })).impl);
+    expect(await failing.listConversations('50')).toMatchObject({
+      ok: false,
+      error: { code: 'server-error' },
     });
   });
 
@@ -187,7 +237,7 @@ describe('ClaudeAdapter', () => {
     );
     const w = fakeWindow({ cookie: 'x=1; lastActiveOrg=org-active' });
     const result = await new ClaudeAdapter(w.win, f.impl).listConversations();
-    expect(result.ok && result.value.complete).toBe(true);
+    expect(result.ok && result.value.next).toBeNull();
     expect(result.ok && result.value.items.map((i) => i.title)).toEqual(['Hello']);
     expect(f.calls[1]?.path).toBe(
       '/api/organizations/org-active/chat_conversations?limit=50&offset=0',

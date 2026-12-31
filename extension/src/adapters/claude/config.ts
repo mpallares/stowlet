@@ -39,8 +39,8 @@ export const claudeConfig = {
   /** Organisation capability that marks a workspace as chat-enabled. */
   chatCapability: 'chat',
 
+  /** Conversations per request to the list. */
   pageSize: 50,
-  maxPages: 20,
   orgTtlMs: 30 * 60 * 1000,
   requestTimeoutMs: 15_000,
 

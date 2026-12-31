@@ -1,4 +1,4 @@
-import type { Conversation, ConversationList } from '../types/conversation';
+import type { Conversation, ConversationPage } from '../types/conversation';
 import type { VendorId } from '../types/vendor';
 
 /**
@@ -9,6 +9,8 @@ export type AdapterErrorCode =
   | 'needs-update' // endpoint or DOM shape changed; the adapter must be updated
   | 'unauthenticated' // user is not logged in to the vendor
   | 'network' // transient network failure
+  | 'rate-limited' // the site answered "too many requests"; slow down and try later
+  | 'server-error' // the site failed to answer (5xx); may pass, may be this one conversation
   | 'not-found' // conversation does not exist (any more)
   | 'disabled' // adapter disabled by remote config
   | 'unknown';
@@ -16,6 +18,8 @@ export type AdapterErrorCode =
 export interface AdapterError {
   code: AdapterErrorCode;
   message: string;
+  /** How long the site asked to wait before the next request, when it said so. */
+  retryAfterMs?: number;
 }
 
 export type ColorScheme = 'light' | 'dark';
@@ -26,8 +30,14 @@ export function adapterOk<T>(value: T): AdapterResult<T> {
   return { ok: true, value };
 }
 
-export function adapterErr<T = never>(code: AdapterErrorCode, message: string): AdapterResult<T> {
-  return { ok: false, error: { code, message } };
+export function adapterErr<T = never>(
+  code: AdapterErrorCode,
+  message: string,
+  retryAfterMs?: number,
+): AdapterResult<T> {
+  const error: AdapterError = { code, message };
+  if (retryAfterMs !== undefined) error.retryAfterMs = retryAfterMs;
+  return { ok: false, error };
 }
 
 /**
@@ -41,8 +51,14 @@ export interface VendorAdapter {
   /** True when this adapter should drive the page at `url`. */
   matches(url: string): boolean;
 
-  /** All conversations the user can see, newest first when the vendor supports ordering. */
-  listConversations(): Promise<AdapterResult<ConversationList>>;
+  /**
+   * One page of the user's conversations, most recently updated first when the vendor supports
+   * ordering. Call it without a cursor for the first page, then with the `next` of the page
+   * before. It makes one request to the list (plus, at most, the one that reads the session):
+   * how fast pages are asked for, and what to do when the site says to slow down, is the
+   * caller's business (`lib/search/pace.ts`), not the adapter's.
+   */
+  listConversations(cursor?: string): Promise<AdapterResult<ConversationPage>>;
 
   /** Full conversation with messages. */
   getConversation(id: string): Promise<AdapterResult<Conversation>>;

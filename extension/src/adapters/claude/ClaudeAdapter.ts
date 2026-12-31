@@ -4,13 +4,14 @@ import {
   type AdapterResult,
   type ColorScheme,
   type Conversation,
-  type ConversationList,
+  type ConversationPage,
   type ConversationSummary,
   type VendorAdapter,
 } from '@stowlet/shared';
 import { log } from '@/lib/log';
 import {
   conversationIdIn,
+  failure,
   getJson,
   pageColorScheme,
   sidebarConversations,
@@ -61,15 +62,15 @@ export class ClaudeAdapter implements VendorAdapter {
     return watchUrl(this.win, cfg.navigationPollMs, cb);
   }
 
-  async listConversations(): Promise<AdapterResult<ConversationList>> {
-    const viaApi = await this.listViaApi();
-    if (viaApi.ok) return viaApi;
+  async listConversations(cursor?: string): Promise<AdapterResult<ConversationPage>> {
+    const viaApi = await this.listViaApi(cursor);
+    // The sidebar can stand in for the first page when the list cannot be read. Not when the
+    // site says to slow down: then the answer is to wait.
+    if (viaApi.ok || cursor !== undefined || viaApi.error.code === 'rate-limited') return viaApi;
     const viaDom = this.listViaDom();
-    if (viaDom.length > 0) {
-      log.warn('claude', 'list-fallback-dom', { code: viaApi.error.code, count: viaDom.length });
-      return adapterOk({ items: viaDom, complete: false });
-    }
-    return viaApi;
+    if (viaDom.length === 0) return viaApi;
+    log.warn('claude', 'list-fallback-dom', { code: viaApi.error.code, count: viaDom.length });
+    return adapterOk({ items: viaDom, next: null, partial: true });
   }
 
   async getConversation(id: string): Promise<AdapterResult<Conversation>> {
@@ -84,33 +85,20 @@ export class ClaudeAdapter implements VendorAdapter {
 
   // ---- internals ------------------------------------------------------------
 
-  private async listViaApi(): Promise<AdapterResult<ConversationList>> {
+  /**
+   * Older deployments ignore paging and answer every request with the whole list. The caller
+   * ends a listing when a page brings nothing it has not seen, which covers that case.
+   */
+  private async listViaApi(cursor?: string): Promise<AdapterResult<ConversationPage>> {
     const org = await this.getOrgId();
     if (!org.ok) return org;
-    const all: ConversationSummary[] = [];
-    const seen = new Set<string>();
-    let complete = false;
-    for (let page = 0; page < cfg.maxPages; page += 1) {
-      const res = await this.apiJson(
-        cfg.endpoints.conversations(org.value, page * cfg.pageSize, cfg.pageSize),
-      );
-      if (!res.ok) return all.length > 0 ? adapterOk({ items: all, complete: false }) : res;
-      const items = parseConversationList(res.value);
-      if (!items) return adapterErr('needs-update', 'Conversation list has an unexpected shape');
-      let added = 0;
-      for (const item of items) {
-        if (seen.has(item.id)) continue;
-        seen.add(item.id);
-        all.push(item);
-        added += 1;
-      }
-      // Older deployments ignore paging and return everything at once.
-      if (items.length < cfg.pageSize || added === 0) {
-        complete = true;
-        break;
-      }
-    }
-    return adapterOk({ items: all.sort((a, b) => b.updatedAt - a.updatedAt), complete });
+    const offset = Number.parseInt(cursor ?? '0', 10) || 0;
+    const res = await this.apiJson(cfg.endpoints.conversations(org.value, offset, cfg.pageSize));
+    if (!res.ok) return res;
+    const items = parseConversationList(res.value);
+    if (!items) return adapterErr('needs-update', 'Conversation list has an unexpected shape');
+    const last = items.length < cfg.pageSize;
+    return adapterOk({ items, next: last ? null : String(offset + cfg.pageSize) });
   }
 
   private listViaDom(): ConversationSummary[] {
@@ -126,11 +114,11 @@ export class ClaudeAdapter implements VendorAdapter {
     if (this.org && this.org.expiresAt > Date.now()) return adapterOk(this.org.id);
     const res = await this.json(cfg.endpoints.organizations);
     if (!res.ok) {
-      if (res.status === 0) return adapterErr('network', 'Network error');
-      return adapterErr(
-        res.status === 401 || res.status === 403 ? 'unauthenticated' : 'needs-update',
-        'Could not read organisations',
-      );
+      const failed = failure(res, cfg.displayName);
+      // The organisation list always exists for a signed-in user, so "not found" is a change.
+      return failed.ok || failed.error.code !== 'not-found'
+        ? failed
+        : adapterErr('needs-update', 'Could not read organisations');
     }
     const orgs = parseOrganizations(res.body);
     if (!orgs) return adapterErr('needs-update', 'Organisation list has an unexpected shape');
@@ -157,13 +145,8 @@ export class ClaudeAdapter implements VendorAdapter {
   private async apiJson(path: string): Promise<AdapterResult<unknown>> {
     const res = await this.json(path);
     if (res.ok) return adapterOk(res.body);
-    if (res.status === 401 || res.status === 403) {
-      this.org = null;
-      return adapterErr('unauthenticated', 'Claude rejected the session');
-    }
-    if (res.status === 404) return adapterErr('not-found', 'Conversation not found');
-    if (res.status === 0) return adapterErr('network', 'Network error');
-    return adapterErr('needs-update', `Claude API responded with ${res.status}`);
+    if (res.status === 401 || res.status === 403) this.org = null;
+    return failure(res, cfg.displayName);
   }
 
   private json(path: string): Promise<JsonResponse> {
