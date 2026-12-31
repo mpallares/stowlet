@@ -69,6 +69,8 @@ export const PRIVACY_LAST_UPDATED = '2026-12-30';
 export const TERMS_LAST_UPDATED = '2026-12-07';
 
 export const FREE_FOLDER_LIMIT = 5;
+/** Matches from inside chats a Free search shows. Keep in step with the extension. */
+export const FREE_CONTENT_RESULTS = 5;
 
 export const SITE_NAME = 'Stowlet';
 export const TAGLINE = "Stow every AI chat where you'll find it again.";

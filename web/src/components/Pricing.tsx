@@ -6,6 +6,7 @@ import { Button, ButtonLink } from '@/components/Button';
 import {
   CHECKOUT_SUCCESS_PATH,
   CHROME_WEB_STORE_URL,
+  FREE_CONTENT_RESULTS,
   FOUNDING_SEATS,
   PRICE_ANNUAL,
   PRICE_LIFETIME,
@@ -165,7 +166,11 @@ export function Pricing({
           name="Free"
           price="$0"
           period=""
-          items={['5 folders (no sub-folders)', 'Title search only', 'Single-chat Markdown export']}
+          items={[
+            '5 folders (no sub-folders)',
+            `Title search + ${FREE_CONTENT_RESULTS} results from inside chats`,
+            'Single-chat Markdown export',
+          ]}
         >
           <ButtonLink href={CHROME_WEB_STORE_URL} external variant="secondary" className="mt-6">
             Add to Chrome

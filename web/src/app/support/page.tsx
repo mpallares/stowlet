@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { PageShell } from '@/components/PageShell';
 import {
   CHROME_WEB_STORE_URL,
+  FREE_CONTENT_RESULTS,
   FREE_FOLDER_LIMIT,
   SITE_NAME,
   SUPPORT_EMAIL,
@@ -126,14 +127,15 @@ export default function SupportPage() {
 
       <h2>Search</h2>
       <p>
-        Free searches titles. Pro searches the full text of messages and lets you tag chats and add
-        notes. The index is built once you have agreed on the first-run screen, starting with your
-        most recent chats, and the panel shows how far it is. It reads one conversation at a time
-        with a pause in between, at most one a second, so a long history takes a while: a thousand
-        chats need at least a quarter of an hour, with the chat site open in a tab. You can keep
-        using the site and the panel meanwhile, and titles can be searched as soon as they are
-        listed. If you close the tab, it carries on from where it stopped the next time you open the
-        site.
+        Search looks in titles and inside messages. Free shows every title match and the first{' '}
+        {FREE_CONTENT_RESULTS} matches from inside your chats, with a count of the rest. Pro shows
+        the best 50 for each search and lets you tag chats and add notes. The index is built once
+        you have agreed on the first-run screen, starting with your most recent chats, and the panel
+        shows how far it is. It reads one conversation at a time with a pause in between, at most
+        one a second, so a long history takes a while: a thousand chats need at least a quarter of
+        an hour, with the chat site open in a tab. You can keep using the site and the panel
+        meanwhile, and titles can be searched as soon as they are listed. If you close the tab, it
+        carries on from where it stopped the next time you open the site.
       </p>
       <p>
         After that, each time you open or reload a chat site Stowlet looks for new and changed

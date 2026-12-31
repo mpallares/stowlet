@@ -11,6 +11,7 @@ import { Pricing } from '@/components/Pricing';
 import {
   CHROME_WEB_STORE_URL,
   DESCRIPTION,
+  FREE_CONTENT_RESULTS,
   FREE_FOLDER_LIMIT,
   LISTING_TITLE,
   PRICE_ANNUAL,
@@ -116,7 +117,7 @@ const faq: FaqItem[] = [
   },
   {
     q: 'What is the difference between Free and Pro?',
-    a: 'Free: 5 folders (no sub-folders), title search only, single-chat Markdown export. Pro: unlimited folders + sub-folders, full-text content search, tags/notes, bulk export (Markdown + JSON). Free still indexes your chats; a search shows title matches and how many more matches sit inside your chats.',
+    a: `Free: 5 folders (no sub-folders), title search + ${FREE_CONTENT_RESULTS} results from inside chats, single-chat Markdown export. Pro: unlimited folders + sub-folders, full-text content search, tags/notes, bulk export (Markdown + JSON). Free indexes your chats too: a search shows every title match, the first ${FREE_CONTENT_RESULTS} matches from inside your chats, and how many more there are.`,
   },
   {
     q: 'Can I get a refund?',
