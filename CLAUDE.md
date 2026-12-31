@@ -116,10 +116,12 @@ the actual file download with an anchor element, so no `downloads` permission.
 - Conversation keys are `${vendorId}:${conversationId}` everywhere in storage.
 - Plan rules live only in `extension/src/entitlements.ts` (`can()`, `limits()`). Every
   gated feature calls it; the store's `requirePro()` shows the upgrade banner. Free:
-  5 folders (no sub-folders), title search only, single-chat Markdown export. Pro:
+  5 folders (no sub-folders), title search plus 5 results from inside chats, single-chat
+  Markdown export. Pro:
   unlimited folders + sub-folders, full-text content search, tags/notes, bulk export
-  (Markdown + JSON). Content is indexed for everyone; Free only sees title matches
-  plus a count of hidden content matches.
+  (Markdown + JSON). Content is indexed for everyone. A search returns at most
+  `SEARCH_LIMIT` (50) results for any plan; Free sees every title match among them, the first
+  5 found only inside messages (`limits().contentResults`), and a count of the rest.
 - Folders and tags are shared between sites. A folder or tag view lists what it holds from every
   site: this site's chats first, then the others (`elsewhere` in the snapshot) with the site's
   name, opening on that site in a new tab. All chats, Pinned, Unfiled and search stay this

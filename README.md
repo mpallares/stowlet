@@ -41,10 +41,11 @@ The extension only requests `storage` and host permissions for
 ## Plans
 
 Plan rules live in one place, `extension/src/entitlements.ts`, and every gated
-feature asks it. Free: 5 folders (no sub-folders), title search only, single-chat
-Markdown export. Pro: unlimited folders and sub-folders, full-text content search,
+feature asks it. Free: 5 folders (no sub-folders), title search plus 5 results from
+inside chats, single-chat Markdown export. Pro: unlimited folders and sub-folders, full-text content search,
 tags and notes, bulk export in Markdown and JSON. Content is indexed for everyone;
-Free sees title matches plus a count of hidden content matches. The license key is
+Free sees every title match, the first 5 matches from inside chats and a count of
+the rest. The license key is
 entered in the popup; the background worker checks it with the site's license service,
 re-checks it once a day, and keeps the last confirmed tier when the service cannot be reached.
 
@@ -150,9 +151,7 @@ The profile keeps the login and the extension, so later runs only need the two
 commands. Without `DEMO_CDP` the script launches its own Chrome for Testing, which
 works for accounts that sign in by email code. Use an account that holds only the
 chats you want on camera. `DEMO_FOLDER`, `DEMO_CHAT` and `DEMO_QUERY` override the
-folder name, the chat to drag and the search term. Content search is a Pro feature,
-so either mark the demo profile Pro (set `license.tier` to `pro` in the extension's
-`chrome.storage.sync`) or pick a `DEMO_QUERY` that matches a chat title.
+folder name, the chat to drag and the search term.
 
 The three feature stills on the landing page come from the mock page instead, so
 they always show the current panel with the same sample data:

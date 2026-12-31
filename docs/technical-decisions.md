@@ -72,7 +72,7 @@ became of each, and section 11 the decisions made before step 2.
 | MiniSearch for search, serialised into one Dexie row                                                                                           | Small, no dependencies, prefix and fuzzy matching, and documents can be added and removed one at a time. Its fit for very large histories is unmeasured. See section 10. | Claude   |
 | The index stores only title and vendor; message text is indexed but not stored                                                                 | Keeps the stored index smaller and avoids a second readable copy of every chat. The cost: a result cannot show the matching sentence.                                    | Recorded |
 | Only chats whose `updatedAt` moved are fetched again                                                                                           | Keeps requests to the chat sites low after the first index.                                                                                                              | Recorded |
-| Content is indexed for everyone; the free plan only hides content matches                                                                      | Upgrading is instant, and the "N more matches inside your chats" line shows a free user what Pro would find.                                                             | Recorded |
+| Content is indexed for everyone; the free plan shows the first 5 matches from inside chats and counts the rest (section 20)                    | Upgrading is instant, and the "N more matches inside your chats" line shows a free user what Pro would find.                                                             | Recorded |
 | Licence in `chrome.storage.sync`; small caches in `chrome.storage.local`                                                                       | The key follows the user's Chrome profile to their other computers. Caches are per-machine.                                                                              | Recorded |
 | The database and the search index live in the extension's own storage; only the background worker opens them                                   | Decided 2026-12-26, replacing the original layout where the content script opened the database inside each chat site's storage. See section 9.1.                         | Maria    |
 | A chat is marked as indexed in the same transaction that saves the index holding it; the index is saved every 25 chats and at the end of a run | An interrupted run can then only leave chats to fetch again, never chats that are silently missing from search. See section 9.2.                                         | Claude   |
@@ -391,15 +391,15 @@ audit and belong to the consent session, which changes the same paragraphs again
 
 ### Left for the session that changes the feature
 
-| Text                                                                       | Why it waits                                                                      |
-| -------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| Search box: "Search titles and messages" (Free searches titles only)       | Becomes true when free content search is built; changing it twice would be churn. |
-| "Stowlet needs an update for this site" shown for rate limits and outages  | Done in the indexing session (section 17).                                        |
-| "Indexing 12/200" (one run's batch, not the history)                       | Done in the indexing session (section 17).                                        |
-| Landing: "Search every conversation as you type" (newest 1,000 only today) | True since the indexing session removed the ceiling (section 17).                 |
-| Support: when the index is built and how long it takes                     | Done in the indexing session (section 17).                                        |
-| FAQ: "Updates ship through the Chrome Web Store"                           | Becomes true at launch.                                                           |
-| Store links                                                                | The launch-plumbing session adds one store URL value and "Coming soon" buttons.   |
+| Text                                                                       | Why it waits                                                                    |
+| -------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| Search box: "Search titles and messages" (Free searches titles only)       | True since section 20: Free searches messages too. No change was needed.        |
+| "Stowlet needs an update for this site" shown for rate limits and outages  | Done in the indexing session (section 17).                                      |
+| "Indexing 12/200" (one run's batch, not the history)                       | Done in the indexing session (section 17).                                      |
+| Landing: "Search every conversation as you type" (newest 1,000 only today) | True since the indexing session removed the ceiling (section 17).               |
+| Support: when the index is built and how long it takes                     | Done in the indexing session (section 17).                                      |
+| FAQ: "Updates ship through the Chrome Web Store"                           | Becomes true at launch.                                                         |
+| Store links                                                                | The launch-plumbing session adds one store URL value and "Coming soon" buttons. |
 
 ### A correction to the check itself
 
@@ -869,3 +869,81 @@ from session 3; the rest were expected or stale.
 - **Stale: the CORS error for `config.stowlet.app`.** That address left the code in commit
   `9cfb3b2`; neither the source nor the current build contains it. The entry was recorded by an
   older build and stays in Chrome's list until cleared.
+
+## 20. Free content search (built 2026-12-31)
+
+Decision 2 of section 11: the free plan gets content search, capped at 5 results, followed by
+an "N more matches, Pro" line.
+
+### What a search shows now
+
+- **Free:** every match in a title, as before, plus the first 5 matches found only inside
+  messages, best first. A row under the list says how many more there are and carries a Pro
+  badge; pressing it opens the upgrade banner.
+- **Pro:** everything the search returned.
+- **Both:** a result found inside messages says "matches in messages" before its preview.
+  Before, only Pro saw that label.
+
+### Decisions
+
+| Decision                                                                                   | Reason                                                                                                                                                                                                                                                                                                                                                                  |
+| ------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Title matches are not counted against the 5                                                | The audit described the cap as "the first N results of any kind". Free already showed every title match (up to 50). Counting titles would make a free search show less than it did the day before, which works against the reason the decision was taken (keep installs, earn ratings). This is Claude's reading; the stricter one is a two-line change in `runSearch`. |
+| The cap is a number in `limits()`, not a Pro-only feature                                  | `can(tier, 'content-search')` could no longer be answered yes or no. `content-search` left the feature list; `limits(tier).contentResults` is 5 or unlimited, like `folders`.                                                                                                                                                                                           |
+| The number lives in `shared` (`FREE_CONTENT_RESULTS`) and once more in `web/src/config.ts` | Same arrangement as `FREE_FOLDER_LIMIT`: the site does not import the shared package. The two must be changed together.                                                                                                                                                                                                                                                 |
+| The upgrade banner says what Pro really shows: "the best 50 for each search"               | A search returns at most 50 results for any plan (`SEARCH_LIMIT`, was an unnamed default in `SearchIndex.search`). "Every match" or "unlimited" would be untrue (rule 4).                                                                                                                                                                                               |
+| A "+" after the count when a search came back full                                         | With 50 returned there may be more, so "45 more matches" would understate. The list says "45+ more matches", and for Pro "50+ results".                                                                                                                                                                                                                                 |
+| The search box text stays "Search titles and messages"                                     | It was deferred in section 13 because it was untrue for Free. It is true now.                                                                                                                                                                                                                                                                                           |
+
+### Wording changed
+
+- Extension: plan summary in the popup, the upgrade banner (`search-results` replaces
+  `content-search`), the result count ("N results" for both plans; Free used to say "N title
+  matches").
+- Site: the Free pricing card ("Title search + 5 results from inside chats"), the FAQ answer on
+  Free and Pro, the Search section of the support page.
+- `README.md`, `CLAUDE.md`. The README no longer says the demo needs a Pro profile to search
+  inside messages.
+
+The Pro card still says "Full-text content search". It is true, but Free now has a limited
+form of the same thing, so the card no longer names what Pro adds to search. Wording for Maria
+to choose; see below.
+
+### Not done
+
+- **The 50-result ceiling.** Lifting it means paging or a virtual list for common words on a
+  long history. It belongs with step 4's search work, as the audit said.
+- **Showing the matching sentence.** The index stores no message text, so a result shows the
+  chat's opening line. Also step 4.
+- **No migration, permission, request or stored data changed.** The index and the database are
+  as they were; only what the panel shows differs.
+
+### Verified by
+
+Five new unit tests on the store (`test/unit/freeSearch.test.ts`): 8 title matches and 12
+matches inside chats give 8 + 5 shown and 7 counted; nothing is hidden when few match; a full
+search is marked; the row opens the banner; Pro sees all 20. `entitlements.test.ts` covers the
+cap and the wording. The end-to-end test that expected a message-only word to be hidden on Free
+now expects it to be found and labelled. The mock page has five chats, so the cap itself is
+shown by the unit tests, not in the browser.
+
+### For Maria
+
+1. **Titles outside the cap:** keep, or count every result against the 5.
+2. **The Pro card's search line:** "Full-text content search" as now, or something that names
+   the difference, for example "Up to 50 results per search". The first sells better and the
+   second is more exact.
+3. **The search still on the landing page** (`web/public/feature-search.webp`) was captured on
+   the Free plan before this change, so its count line predates the new wording ("N results",
+   "matches in messages"). `pnpm demo:stills` re-captures all three stills. Not run here: it
+   replaces images the site ships.
+
+### Pricing reviewed, kept as it is (2026-12-31)
+
+After this session Maria asked whether the model is the best one. Claude's view: Free, monthly
+and annual fit the product; the weak point is lifetime at $99 against annual at $49, with the
+card promising "All current and future assistants" and "All future updates" for a single
+payment, and suggested selling lifetime only as the 300 founding seats and softening that
+promise. Maria's decision: keep prices, plans and card wording as they are for now. Nothing was
+changed. Revisit with real numbers after launch (installs from the store dashboard, purchases
+from Paddle).
