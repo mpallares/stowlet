@@ -9,7 +9,7 @@ import { exportFilename, MIME } from './filename';
 import { toJson } from './json';
 import { toMarkdown, type ExportExtras } from './markdown';
 
-export { exportFilename, MIME, slugify } from './filename';
+export { exportFilename, slugify } from './filename';
 export { toJson } from './json';
 export { toMarkdown, type ExportExtras } from './markdown';
 export { buildZip, crc32, type ZipEntry } from './zip';

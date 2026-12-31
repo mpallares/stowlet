@@ -36,9 +36,9 @@ export async function readConsent(): Promise<Consent | null> {
 }
 
 /** Records the agreement, or withdraws it. Open panels follow through `storage.onChanged`. */
-export async function writeConsent(granted: boolean, now = Date.now()): Promise<void> {
+export async function writeConsent(granted: boolean): Promise<void> {
   if (granted) {
-    const consent: Consent = { version: CONSENT_VERSION, grantedAt: now };
+    const consent: Consent = { version: CONSENT_VERSION, grantedAt: Date.now() };
     await browser.storage.local.set({ [CONSENT_KEY]: consent });
   } else {
     await browser.storage.local.remove(CONSENT_KEY);

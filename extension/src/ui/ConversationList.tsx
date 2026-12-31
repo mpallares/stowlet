@@ -19,9 +19,10 @@ export function ConversationList({ conversationUrl }: { conversationUrl: Convers
 
   if (query.trim() !== '') {
     const byKey = new Map(conversations.map((c) => [c.id, c]));
-    const rows = hits
-      .map((h) => ({ hit: h, meta: byKey.get(h.id) }))
-      .filter((r) => r.meta !== undefined);
+    const rows = hits.flatMap((hit) => {
+      const meta = byKey.get(hit.id);
+      return meta ? [{ hit, meta }] : [];
+    });
     return (
       <section aria-label="Search results" data-testid="search-results">
         <p className="px-2 py-1 text-[11px] text-(--g-fg-muted)">
@@ -33,20 +34,18 @@ export function ConversationList({ conversationUrl }: { conversationUrl: Convers
           <p className="px-2 py-4 text-center text-[13px] text-(--g-fg-muted)">No matches.</p>
         ) : (
           <ul>
-            {rows.map(({ hit, meta }) =>
-              meta ? (
-                <ConversationRow
-                  key={hit.id}
-                  meta={meta}
-                  conversationUrl={conversationUrl}
-                  subtitle={
-                    contentSearch && hit.matchedFields.includes('content')
-                      ? `matches in messages · ${meta.preview}`
-                      : meta.preview
-                  }
-                />
-              ) : null,
-            )}
+            {rows.map(({ hit, meta }) => (
+              <ConversationRow
+                key={hit.id}
+                meta={meta}
+                conversationUrl={conversationUrl}
+                subtitle={
+                  contentSearch && hit.matchedFields.includes('content')
+                    ? `matches in messages · ${meta.preview}`
+                    : meta.preview
+                }
+              />
+            ))}
           </ul>
         )}
         {hiddenMatches > 0 && (

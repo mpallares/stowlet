@@ -1,9 +1,6 @@
 import type { ConversationKey } from '@stowlet/shared';
-import { newId } from '@/lib/id';
 import { FOLDER_COLORS } from './folders';
 import { getDb, type Tag } from './schema';
-
-const COLOR_RE = /^#[0-9a-f]{6}$/i;
 
 export async function listTags(): Promise<Tag[]> {
   const all = await getDb().tags.toArray();
@@ -11,11 +8,10 @@ export async function listTags(): Promise<Tag[]> {
 }
 
 /** Creates a tag, or returns the existing one whose name matches (case-insensitive). */
-export async function createTag(name: string, color?: string): Promise<Tag> {
+export async function createTag(name: string): Promise<Tag> {
   const db = getDb();
   const trimmed = name.trim();
   if (trimmed === '') throw new Error('Tag name is empty');
-  if (color !== undefined && !COLOR_RE.test(color)) throw new Error('Invalid colour');
   return db.transaction('rw', db.tags, async () => {
     const existing = (await db.tags.toArray()).find(
       (t) => t.name.toLowerCase() === trimmed.toLowerCase(),
@@ -23,9 +19,9 @@ export async function createTag(name: string, color?: string): Promise<Tag> {
     if (existing) return existing;
     const count = await db.tags.count();
     const tag: Tag = {
-      id: newId(),
+      id: crypto.randomUUID(),
       name: trimmed,
-      color: color ?? FOLDER_COLORS[count % FOLDER_COLORS.length] ?? FOLDER_COLORS[0],
+      color: FOLDER_COLORS[count % FOLDER_COLORS.length] ?? FOLDER_COLORS[0],
       createdAt: Date.now(),
     };
     await db.tags.add(tag);
@@ -52,12 +48,6 @@ export async function deleteTag(id: string): Promise<void> {
       });
     await db.tags.delete(id);
   });
-}
-
-export async function setConversationTags(key: ConversationKey, tagIds: string[]): Promise<void> {
-  const unique = [...new Set(tagIds)];
-  const updated = await getDb().conversations_meta.update(key, { tagIds: unique });
-  if (updated === 0) throw new Error('Conversation not found');
 }
 
 /** Attaches or detaches one tag. Returns true when the tag is now attached. */

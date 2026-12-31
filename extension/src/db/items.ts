@@ -5,11 +5,6 @@ export async function listItems(): Promise<FolderItem[]> {
   return getDb().folder_items.toArray();
 }
 
-export async function listItemsInFolder(folderId: string): Promise<FolderItem[]> {
-  const items = await getDb().folder_items.where('folderId').equals(folderId).toArray();
-  return items.sort((a, b) => a.order - b.order || b.addedAt - a.addedAt);
-}
-
 /** Puts a conversation in a folder, moving it if it was already somewhere else. */
 export async function addToFolder(
   vendorId: VendorId,
@@ -35,8 +30,4 @@ export async function addToFolder(
 
 export async function removeFromFolder(key: ConversationKey): Promise<void> {
   await getDb().folder_items.delete(key);
-}
-
-export async function getItem(key: ConversationKey): Promise<FolderItem | undefined> {
-  return getDb().folder_items.get(key);
 }

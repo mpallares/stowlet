@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import type { ConversationKey } from '@stowlet/shared';
 
-export const DND_MIME = 'application/x-stowlet-conversation';
+const DND_MIME = 'application/x-stowlet-conversation';
 
 export function setDragKey(e: React.DragEvent, key: ConversationKey): void {
   e.dataTransfer.setData(DND_MIME, key);
@@ -14,7 +14,7 @@ export function readDragKey(e: React.DragEvent): ConversationKey | null {
   return v && v.includes(':') ? (v as ConversationKey) : null;
 }
 
-export function isConversationDrag(e: React.DragEvent): boolean {
+function isConversationDrag(e: React.DragEvent): boolean {
   return Array.from(e.dataTransfer.types).includes(DND_MIME);
 }
 

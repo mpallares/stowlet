@@ -24,9 +24,9 @@ async function readCache(): Promise<CacheEntry | null> {
   return config ? { config, fetchedAt: entry.fetchedAt } : null;
 }
 
-async function fetchRemote(url: string, fetchImpl: typeof fetch): Promise<RemoteConfig | null> {
+async function fetchRemote(): Promise<RemoteConfig | null> {
   try {
-    const res = await fetchImpl(url, {
+    const res = await fetch(REMOTE_CONFIG_URL, {
       signal: AbortSignal.timeout(TIMEOUT_MS),
       cache: 'no-store',
     });
@@ -44,13 +44,11 @@ async function fetchRemote(url: string, fetchImpl: typeof fetch): Promise<Remote
  * Cached remote config: served from storage when fresh, refreshed otherwise,
  * and falling back to the bundled default when the network is unavailable.
  */
-export async function getRemoteConfig(
-  opts: { force?: boolean; url?: string; fetchImpl?: typeof fetch } = {},
-): Promise<RemoteConfig> {
+export async function getRemoteConfig(opts: { force?: boolean } = {}): Promise<RemoteConfig> {
   const cached = await readCache();
   if (cached && !opts.force && Date.now() - cached.fetchedAt < MAX_AGE_MS) return cached.config;
 
-  const fresh = await fetchRemote(opts.url ?? REMOTE_CONFIG_URL, opts.fetchImpl ?? fetch);
+  const fresh = await fetchRemote();
   if (fresh) {
     const entry: CacheEntry = { config: fresh, fetchedAt: Date.now() };
     await browser.storage.local.set({ [CACHE_KEY]: entry });

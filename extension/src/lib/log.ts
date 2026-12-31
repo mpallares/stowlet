@@ -7,9 +7,6 @@ type Meta = Record<string, string | number | boolean | null | undefined>;
 const PREFIX = '[stowlet]';
 
 export const log = {
-  debug(scope: string, event: string, meta?: Meta): void {
-    if (import.meta.env?.DEV) console.debug(PREFIX, scope, event, meta ?? '');
-  },
   info(scope: string, event: string, meta?: Meta): void {
     console.info(PREFIX, scope, event, meta ?? '');
   },

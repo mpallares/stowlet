@@ -30,7 +30,7 @@ const OPTIONS: Options<SearchDoc> = {
   },
 };
 
-export const INDEX_FORMAT_VERSION = 1;
+const INDEX_FORMAT_VERSION = 1;
 
 /** Thin MiniSearch wrapper: upsert semantics plus (de)serialisation for Dexie. */
 export class SearchIndex {

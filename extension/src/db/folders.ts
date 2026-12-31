@@ -1,4 +1,3 @@
-import { newId } from '@/lib/id';
 import { FOLDER_COLORS, FolderLimitError } from './constants';
 import { getDb, type Folder } from './schema';
 
@@ -7,7 +6,6 @@ export { FOLDER_COLORS, FolderLimitError };
 export interface CreateFolderInput {
   name: string;
   parentId?: string | null;
-  color?: string;
   /**
    * Maximum number of folders allowed in total; null for no limit. Not `Infinity`: this input
    * travels in a message, and JSON has no way to write it.
@@ -38,10 +36,10 @@ export async function createFolder(input: CreateFolderInput): Promise<Folder> {
       .count();
     const now = Date.now();
     const folder: Folder = {
-      id: newId(),
+      id: crypto.randomUUID(),
       parentId,
       name,
-      color: input.color ?? FOLDER_COLORS[count % FOLDER_COLORS.length] ?? FOLDER_COLORS[0],
+      color: FOLDER_COLORS[count % FOLDER_COLORS.length] ?? FOLDER_COLORS[0],
       order: siblings,
       createdAt: now,
       updatedAt: now,
@@ -64,7 +62,7 @@ export async function setFolderColor(id: string, color: string): Promise<void> {
 }
 
 /** Ids of `id` and every descendant folder. */
-export async function collectSubtree(id: string): Promise<string[]> {
+async function collectSubtree(id: string): Promise<string[]> {
   const db = getDb();
   const result: string[] = [];
   const queue = [id];
@@ -85,18 +83,5 @@ export async function deleteFolder(id: string): Promise<void> {
     const ids = await collectSubtree(id);
     await db.folder_items.where('folderId').anyOf(ids).delete();
     await db.folders.bulkDelete(ids);
-  });
-}
-
-/** Moves a folder under a new parent, refusing cycles. */
-export async function moveFolder(id: string, parentId: string | null): Promise<void> {
-  const db = getDb();
-  await db.transaction('rw', db.folders, async () => {
-    if (parentId !== null) {
-      const subtree = await collectSubtree(id);
-      if (subtree.includes(parentId)) throw new Error('Cannot move a folder into itself');
-      if (!(await db.folders.get(parentId))) throw new Error('Parent folder not found');
-    }
-    await db.folders.update(id, { parentId, updatedAt: Date.now() });
   });
 }

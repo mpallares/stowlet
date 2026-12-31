@@ -1,9 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 
 interface MenuProps {
-  trigger: (open: () => void, isOpen: boolean) => ReactNode;
+  trigger: (open: () => void) => ReactNode;
   children: (close: () => void) => ReactNode;
-  align?: 'left' | 'right';
   testId?: string;
 }
 
@@ -15,7 +14,7 @@ const EDGE = 8;
  * never clipped by the scrolling folder and chat lists. Closes on outside click, Escape,
  * scroll or resize.
  */
-export function Menu({ trigger, children, align = 'right', testId }: MenuProps) {
+export function Menu({ trigger, children, testId }: MenuProps) {
   const [open, setOpen] = useState(false);
   const anchorRef = useRef<HTMLDivElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -33,10 +32,9 @@ export function Menu({ trigger, children, align = 'right', testId }: MenuProps) 
     const st = menu.style;
     if (openUp) st.bottom = `${window.innerHeight - a.top + GAP}px`;
     else st.top = `${a.bottom + GAP}px`;
-    if (align === 'right') st.right = `${Math.max(EDGE, window.innerWidth - a.right)}px`;
-    else st.left = `${Math.max(EDGE, a.left)}px`;
+    st.right = `${Math.max(EDGE, window.innerWidth - a.right)}px`;
     st.visibility = 'visible';
-  }, [open, align]);
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -70,7 +68,7 @@ export function Menu({ trigger, children, align = 'right', testId }: MenuProps) 
 
   return (
     <div ref={anchorRef} className="inline-flex">
-      {trigger(() => setOpen((v) => !v), open)}
+      {trigger(() => setOpen((v) => !v))}
       {open && (
         <div
           ref={menuRef}
