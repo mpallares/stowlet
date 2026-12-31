@@ -109,7 +109,8 @@ export default function PrivacyPage() {
         <li>
           <strong>Small settings</strong>: a cached copy of the configuration file described below,
           whether the panel was last open or closed, the date you agreed on the first-run screen,
-          and a marker of when your folders last changed so that other open tabs can catch up.
+          when each site&apos;s list of conversations was last read in full, and a marker of when
+          your data last changed so that other open tabs can catch up.
         </li>
       </ul>
       <p>What you type into the search box is not stored.</p>

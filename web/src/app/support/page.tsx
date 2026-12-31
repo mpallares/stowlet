@@ -127,9 +127,24 @@ export default function SupportPage() {
       <h2>Search</h2>
       <p>
         Free searches titles. Pro searches the full text of messages and lets you tag chats and add
-        notes. The index is built in the background once you have agreed on the first-run screen,
-        each time you open or reload a chat site, and updated for chats that changed since. A large
-        history is indexed over several visits; the panel stays usable meanwhile.
+        notes. The index is built once you have agreed on the first-run screen, starting with your
+        most recent chats, and the panel shows how far it is. It reads one conversation at a time
+        with a pause in between, at most one a second, so a long history takes a while: a thousand
+        chats need at least a quarter of an hour, with the chat site open in a tab. You can keep
+        using the site and the panel meanwhile, and titles can be searched as soon as they are
+        listed. If you close the tab, it carries on from where it stopped the next time you open the
+        site.
+      </p>
+      <p>
+        After that, each time you open or reload a chat site Stowlet looks for new and changed
+        chats. A chat you have just started appears a few seconds after you open it. Chats you
+        deleted on the site disappear from Stowlet within a day, or at once when you press the Sync
+        button in the panel.
+      </p>
+      <p>
+        If the panel says the site is limiting how fast Stowlet can read, nothing is wrong: the site
+        asked for a pause and Stowlet stopped. Indexing continues the next time you open the site,
+        or when you press Sync a few minutes later.
       </p>
 
       <h2>Refunds</h2>
