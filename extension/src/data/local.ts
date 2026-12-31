@@ -3,7 +3,7 @@ import * as db from '@/db';
 import type { IndexedEntry } from '@/db';
 import { log } from '@/lib/log';
 import { docFromConversation, previewOf, SearchIndex } from '@/lib/search/SearchIndex';
-import type { DataApi } from './api';
+import { SEARCH_LIMIT, type DataApi } from './api';
 
 /**
  * During a run the index is saved now and then, not only at the end, so that an interrupted
@@ -110,7 +110,7 @@ export function createLocalData(opts: { now?: () => number } = {}): DataApi {
     },
 
     async search(query, vendorId) {
-      return (await getIndex()).search(query, vendorId);
+      return (await getIndex()).search(query, vendorId, SEARCH_LIMIT);
     },
 
     syncPage: (vendorId, items) => db.upsertSummaries(vendorId, items),

@@ -14,7 +14,7 @@ import {
 } from '@stowlet/shared';
 import { can, limits, type Feature, type UpgradeReason } from '@/entitlements';
 import { createStore, type StoreApi } from 'zustand/vanilla';
-import type { DataApi } from '@/data/api';
+import { SEARCH_LIMIT, type DataApi } from '@/data/api';
 import type { ConversationMeta, Folder, FolderItem, Tag } from '@/db';
 import { FolderLimitError } from '@/db/constants';
 import type { Downloadable } from '@/lib/export/download';
@@ -106,8 +106,10 @@ export interface StowletState {
   expanded: Record<string, boolean>;
   query: string;
   hits: SearchHit[];
-  /** Content-only matches hidden from a Free user (title matches still show). */
+  /** Matches found only inside messages that the plan does not show (title matches always show). */
   hiddenMatches: number;
+  /** The search returned as many results as it ever does, so there may be more than counted. */
+  searchCut: boolean;
   panelOpen: boolean;
   currentConversationId: string | null;
   progress: SyncProgress | null;
@@ -163,6 +165,8 @@ export interface StowletState {
   /** Sets the note on a conversation; empty clears it. Pro. */
   setNote: (key: ConversationKey, note: string) => Promise<void>;
   dismissUpgrade: () => void;
+  /** The "N more matches" row: says what the plan shows and what Pro adds. */
+  showSearchLimit: () => void;
   /** Returns true when allowed; otherwise shows the upgrade banner and returns false. */
   requirePro: (feature: Feature) => boolean;
   dismissError: () => void;
@@ -224,7 +228,7 @@ export function createStowletStore(deps: StowletDeps): StowletStore {
       searchSeq += 1;
       const seq = searchSeq;
       if (q.trim() === '') {
-        set({ hits: [], hiddenMatches: 0 });
+        set({ hits: [], hiddenMatches: 0, searchCut: false });
         return;
       }
       let all: SearchHit[];
@@ -235,13 +239,20 @@ export function createStowletStore(deps: StowletDeps): StowletStore {
         return;
       }
       if (seq !== searchSeq) return;
-      if (can(get().license.tier, 'content-search')) {
-        set({ hits: all, hiddenMatches: 0 });
-        return;
+      // Every title match shows. Matches found only inside messages show up to the plan's
+      // number, best first, and the rest are counted.
+      const max = limits(get().license.tier).contentResults;
+      const hits: SearchHit[] = [];
+      let contentOnly = 0;
+      for (const hit of all) {
+        if (hit.matchedFields.includes('title')) hits.push(hit);
+        else if ((contentOnly += 1) <= max) hits.push(hit);
       }
-      // Free: keep indexing content, but only surface title matches.
-      const titleHits = all.filter((h) => h.matchedFields.includes('title'));
-      set({ hits: titleHits, hiddenMatches: all.length - titleHits.length });
+      set({
+        hits,
+        hiddenMatches: all.length - hits.length,
+        searchCut: all.length >= SEARCH_LIMIT,
+      });
     };
 
     /** Tag names and note for a conversation, written into its export. */
@@ -286,6 +297,7 @@ export function createStowletStore(deps: StowletDeps): StowletStore {
       query: '',
       hits: [],
       hiddenMatches: 0,
+      searchCut: false,
       panelOpen: true,
       currentConversationId: null,
       progress: null,
@@ -639,6 +651,10 @@ export function createStowletStore(deps: StowletDeps): StowletStore {
 
       dismissUpgrade() {
         set({ upgrade: null });
+      },
+
+      showSearchLimit() {
+        set({ upgrade: 'search-results' });
       },
 
       requirePro(feature) {

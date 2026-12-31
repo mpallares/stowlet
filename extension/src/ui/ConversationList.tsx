@@ -1,14 +1,13 @@
 import { visibleConversations } from '@/store/stowletStore';
 import { useStowlet } from '@/store/context';
-import { can } from '@/entitlements';
 import { ConversationRow, type ConversationUrl } from './ConversationRow';
 
 export function ConversationList({ conversationUrl }: { conversationUrl: ConversationUrl }) {
   const query = useStowlet((s) => s.query);
   const hits = useStowlet((s) => s.hits);
   const hiddenMatches = useStowlet((s) => s.hiddenMatches);
-  const requirePro = useStowlet((s) => s.requirePro);
-  const contentSearch = useStowlet((s) => can(s.license.tier, 'content-search'));
+  const searchCut = useStowlet((s) => s.searchCut);
+  const showSearchLimit = useStowlet((s) => s.showSearchLimit);
   const conversations = useStowlet((s) => s.conversations);
   const elsewhere = useStowlet((s) => s.elsewhere);
   const view = useStowlet((s) => s.view);
@@ -26,9 +25,8 @@ export function ConversationList({ conversationUrl }: { conversationUrl: Convers
     return (
       <section aria-label="Search results" data-testid="search-results">
         <p className="px-2 py-1 text-[11px] text-(--g-fg-muted)">
-          {contentSearch
-            ? `${rows.length} result${rows.length === 1 ? '' : 's'}`
-            : `${rows.length} title match${rows.length === 1 ? '' : 'es'}`}
+          {rows.length}
+          {searchCut && hiddenMatches === 0 ? '+' : ''} result{rows.length === 1 ? '' : 's'}
         </p>
         {rows.length === 0 && hiddenMatches === 0 ? (
           <p className="px-2 py-4 text-center text-[13px] text-(--g-fg-muted)">No matches.</p>
@@ -40,7 +38,7 @@ export function ConversationList({ conversationUrl }: { conversationUrl: Convers
                 meta={meta}
                 conversationUrl={conversationUrl}
                 subtitle={
-                  contentSearch && hit.matchedFields.includes('content')
+                  hit.matchedFields.includes('content')
                     ? `matches in messages · ${meta.preview}`
                     : meta.preview
                 }
@@ -52,10 +50,11 @@ export function ConversationList({ conversationUrl }: { conversationUrl: Convers
           <button
             type="button"
             data-testid="pro-matches"
-            onClick={() => requirePro('content-search')}
+            onClick={showSearchLimit}
             className="mx-2 my-1 block w-[calc(100%-1rem)] rounded border border-dashed border-(--g-accent) px-2 py-1.5 text-left text-xs text-(--g-fg-muted) hover:bg-(--g-bg-hover)"
           >
-            {hiddenMatches} more match{hiddenMatches === 1 ? '' : 'es'} inside your chats
+            {hiddenMatches}
+            {searchCut ? '+' : ''} more match{hiddenMatches === 1 ? '' : 'es'} inside your chats
             <span className="ml-1 rounded bg-(--g-accent) px-1 text-[11px] font-semibold text-white">
               Pro
             </span>

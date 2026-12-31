@@ -38,13 +38,14 @@ test('create folder → add chat → search → export', async ({ context }) => 
     page.getByTestId('conversation-list').locator('li[data-conversation-key]'),
   ).toHaveCount(1);
 
-  // Free tier: a word that only appears inside messages is counted, not shown.
+  // Free tier: a word that only appears inside messages finds its chat.
   await page.getByTestId('search-input').fill('acetone');
   const results = page.getByTestId('search-results');
-  await expect(results.locator('li[data-conversation-key]')).toHaveCount(0);
-  await expect(results.getByTestId('pro-matches')).toContainText('1 more match');
+  await expect(results.locator('li[data-conversation-key]')).toHaveCount(1);
+  await expect(results.getByTestId('conversation-link')).toContainText('matches in messages');
+  await expect(results.getByTestId('pro-matches')).toHaveCount(0);
 
-  // Title matches still work on Free.
+  // And so does a word in a title.
   await page.getByTestId('search-input').fill('sourdough');
   await expect(results.locator('li[data-conversation-key]')).toHaveCount(1);
   await expect(results.getByTestId('conversation-mock-0001')).toBeVisible();

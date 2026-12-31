@@ -39,7 +39,7 @@ export interface DataApi {
   deleteTag(id: string): Promise<void>;
   toggleTag(key: ConversationKey, tagId: string): Promise<void>;
 
-  /** Best matches among one site's conversations. */
+  /** Best matches among one site's conversations, at most `SEARCH_LIMIT`. */
   search(query: string, vendorId: VendorId): Promise<SearchHit[]>;
 
   /**
@@ -74,6 +74,9 @@ export interface DataApi {
 }
 
 export type DataOp = keyof DataApi;
+
+/** The most results one search returns, for any plan: the best matches first. */
+export const SEARCH_LIMIT = 50;
 
 /** Calls that change what other open panels show. They are told to re-read after one. */
 export const ANNOUNCED: ReadonlySet<string> = new Set<DataOp>([

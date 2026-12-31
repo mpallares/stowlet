@@ -32,3 +32,5 @@ export const LICENSE_VALIDATE_URL = 'https://stowlet.app/api/license/validate';
 export const LICENSE_ACCOUNT_URL = 'https://stowlet.app/account';
 
 export const FREE_FOLDER_LIMIT = 5;
+/** How many matches found only inside messages a Free search shows. Title matches are not counted. */
+export const FREE_CONTENT_RESULTS = 5;
