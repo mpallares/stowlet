@@ -15,7 +15,8 @@
     "test:e2e": "pnpm build:e2e && playwright test",
     "icons": "node scripts/make-icons.mjs",
     "demo:record": "node scripts/record-demo.mjs",
-    "demo:stills": "node scripts/capture-stills.mjs"
+    "demo:stills": "node scripts/capture-stills.mjs",
+    "measure:index": "vitest run --config vitest.measure.config.ts"
   },
   "dependencies": {
     "@stowlet/shared": "workspace:*",
