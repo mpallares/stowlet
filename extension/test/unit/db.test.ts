@@ -4,14 +4,13 @@ import {
   createFolder,
   deleteFolder,
   FolderLimitError,
-  getItem,
+  getDb,
   listFolders,
   listConversationMeta,
-  listItemsInFolder,
-  listPinned,
+  listItems,
   commitIndex,
-  moveFolder,
-  pruneMissing,
+  listStale,
+  pruneUnseen,
   removeFromFolder,
   renameFolder,
   setFolderColor,
@@ -30,13 +29,13 @@ describe('folders', () => {
     expect(folders[1]?.color).toBe('#ef4444');
   });
 
-  it('nests sub-folders and refuses cycles', async () => {
+  it('nests sub-folders', async () => {
     const root = await createFolder({ name: 'Root', limit: 10 });
     const child = await createFolder({ name: 'Child', parentId: root.id, limit: 10 });
     expect(child.parentId).toBe(root.id);
-    await expect(moveFolder(root.id, child.id)).rejects.toThrow(/into itself/);
-    await moveFolder(child.id, null);
-    expect((await listFolders()).find((f) => f.id === child.id)?.parentId).toBeNull();
+    await expect(createFolder({ name: 'Orphan', parentId: 'nope', limit: 10 })).rejects.toThrow(
+      /not found/,
+    );
   });
 
   it('enforces the free-tier limit', async () => {
@@ -60,8 +59,7 @@ describe('folders', () => {
     await addToFolder('mock', 'c2', child.id);
     await deleteFolder(root.id);
     expect(await listFolders()).toEqual([]);
-    expect(await getItem('mock:c1')).toBeUndefined();
-    expect(await getItem('mock:c2')).toBeUndefined();
+    expect(await listItems()).toEqual([]);
   });
 });
 
@@ -71,10 +69,9 @@ describe('folder items', () => {
     const b = await createFolder({ name: 'B', limit: 5 });
     await addToFolder('mock', 'c1', a.id);
     await addToFolder('mock', 'c1', b.id);
-    expect(await listItemsInFolder(a.id)).toHaveLength(0);
-    expect((await listItemsInFolder(b.id)).map((i) => i.conversationId)).toEqual(['c1']);
+    expect((await listItems()).map((i) => [i.conversationId, i.folderId])).toEqual([['c1', b.id]]);
     await removeFromFolder('mock:c1');
-    expect(await listItemsInFolder(b.id)).toHaveLength(0);
+    expect(await listItems()).toEqual([]);
   });
 
   it('refuses unknown folders', async () => {
@@ -83,47 +80,64 @@ describe('folder items', () => {
 });
 
 describe('conversation metadata', () => {
-  it('reports stale conversations and keeps pins across upserts', async () => {
-    const first = await upsertSummaries('mock', [
+  it('reports what is new, what is stale, and keeps pins across upserts', async () => {
+    const list = [
       { id: 'c1', title: 'One', createdAt: 1, updatedAt: 10 },
       { id: 'c2', title: 'Two', createdAt: 2, updatedAt: 20 },
-    ]);
-    expect(first).toEqual(['mock:c1', 'mock:c2']);
+    ];
+    expect((await upsertSummaries('mock', list)).fresh).toBe(2);
+    // Most recently updated first.
+    expect(await listStale('mock')).toEqual({ stale: ['mock:c2', 'mock:c1'], total: 2 });
 
     await commitIndex('{}', 2, [
       { key: 'mock:c1', updatedAt: 10, messageCount: 2, preview: 'hi' },
       { key: 'mock:c2', updatedAt: 20, messageCount: 4, preview: 'yo' },
     ]);
     await setPinned('mock:c2', true);
+    expect((await upsertSummaries('mock', list)).fresh).toBe(0);
+    expect((await listStale('mock')).stale).toEqual([]);
 
-    const second = await upsertSummaries('mock', [
-      { id: 'c1', title: 'One', createdAt: 1, updatedAt: 10 },
-      { id: 'c2', title: 'Two (edited)', createdAt: 2, updatedAt: 25 },
-    ]);
-    expect(second).toEqual(['mock:c2']);
+    // A new date is news and makes the chat stale; a new title alone is news only.
+    const edited = [
+      { id: 'c1', title: 'One (renamed)', createdAt: 1, updatedAt: 10 },
+      { id: 'c2', title: 'Two', createdAt: 2, updatedAt: 25 },
+    ];
+    expect((await upsertSummaries('mock', edited)).fresh).toBe(2);
+    expect(await listStale('mock')).toEqual({ stale: ['mock:c2'], total: 2 });
+    expect(await listStale('claude')).toEqual({ stale: [], total: 0 });
 
-    const pinned = await listPinned('mock');
-    expect(pinned.map((p) => p.title)).toEqual(['Two (edited)']);
+    const pinned = (await listConversationMeta('mock')).filter((c) => c.pinned === 1);
+    expect(pinned.map((p) => p.title)).toEqual(['Two']);
     expect(pinned[0]?.messageCount).toBe(4);
   });
 
-  it('prunes conversations the vendor no longer lists, including folder membership', async () => {
-    await upsertSummaries('mock', [
+  it('prunes conversations a whole listing did not come across, with their folder membership', async () => {
+    const all = [
       { id: 'c1', title: 'One', createdAt: 1, updatedAt: 10 },
       { id: 'c2', title: 'Two', createdAt: 2, updatedAt: 20 },
       { id: 'c3', title: 'Three', createdAt: 3, updatedAt: 30 },
+    ];
+    await upsertSummaries('mock', all);
+    await upsertSummaries('claude', [
+      { id: 'other', title: 'Other site', createdAt: 1, updatedAt: 1 },
     ]);
     const folder = await createFolder({ name: 'Keep', limit: 5 });
     await addToFolder('mock', 'c1', folder.id);
     await addToFolder('mock', 'c2', folder.id);
 
-    const gone = await pruneMissing('mock', ['c1', 'c3']);
-    expect(gone).toEqual(['mock:c2']);
+    await new Promise((resolve) => setTimeout(resolve, 3));
+    const { seenAt: since } = await upsertSummaries(
+      'mock',
+      all.filter((c) => c.id !== 'c2'),
+    );
+    expect(await pruneUnseen('mock', since)).toEqual(['mock:c2']);
 
     const remaining = await listConversationMeta('mock');
     expect(remaining.map((c) => c.id).sort()).toEqual(['mock:c1', 'mock:c3']);
-    expect(await getItem('mock:c2')).toBeUndefined();
-    expect(await getItem('mock:c1')).toBeDefined();
-    expect(await pruneMissing('mock', ['c1', 'c3'])).toEqual([]);
+    expect(await getDb().folder_items.get('mock:c2')).toBeUndefined();
+    expect(await getDb().folder_items.get('mock:c1')).toBeDefined();
+    expect(await pruneUnseen('mock', since)).toEqual([]);
+    // Another site's conversations are never touched.
+    expect(await listConversationMeta('claude')).toHaveLength(1);
   });
 });

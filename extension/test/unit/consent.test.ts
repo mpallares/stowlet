@@ -24,6 +24,10 @@ function setup(agreed: boolean, opts: { failSave?: boolean } = {}) {
       stored.agreed = granted;
       return Promise.resolve();
     },
+    sleep: () => Promise.resolve(),
+    readFullListAt: () => Promise.resolve(null),
+    writeFullListAt: () => Promise.resolve(),
+    syncLock: (run) => run(),
     reloadPage: () => undefined,
   });
   return { adapter, store, stored };

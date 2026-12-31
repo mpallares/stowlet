@@ -1,7 +1,7 @@
 import { DEFAULT_LICENSE_STATE, DEFAULT_REMOTE_CONFIG } from '@stowlet/shared';
 import { defineBackground } from 'wxt/utils/define-background';
 import { browser } from 'wxt/browser';
-import { USER_MUTATIONS } from '@/data/api';
+import { ANNOUNCED } from '@/data/api';
 import { announceDataChange } from '@/data/changes';
 import { createLocalData } from '@/data/local';
 import { serveDataCall } from '@/data/rpc';
@@ -28,7 +28,7 @@ export default defineBackground(() => {
   listenInBackground({
     'data:call': async (req) => {
       const result = await serveDataCall(data, req.op, req.args);
-      if (result.ok && USER_MUTATIONS.has(req.op)) await announceDataChange(req.client);
+      if (result.ok && ANNOUNCED.has(req.op)) await announceDataChange(req.client);
       return result;
     },
     'remoteConfig:get': () => remoteConfig(),

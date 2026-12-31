@@ -62,7 +62,7 @@ export function Panel({ vendorName, conversationUrl, sites, privacyUrl }: Props)
           aria-label="Sync now"
           data-testid="sync-button"
           disabled={NO_SYNC.has(status)}
-          onClick={() => void sync()}
+          onClick={() => void sync({ full: true })}
           className="rounded p-1 text-(--g-fg-muted) hover:bg-(--g-bg-hover) hover:text-(--g-fg) disabled:opacity-40"
         >
           <IconRefresh className={status === 'syncing' ? 'animate-spin' : ''} />

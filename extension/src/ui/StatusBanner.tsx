@@ -1,4 +1,5 @@
 import { useStowlet } from '@/store/context';
+import type { SyncProgress } from '@/lib/search/indexer';
 import type { AdapterStatus } from '@/store/stowletStore';
 import { PRICING_URL, UPGRADE_COPY } from '@/entitlements';
 
@@ -6,15 +7,30 @@ const TEXT: Partial<Record<AdapterStatus, string>> = {
   'needs-update':
     'Stowlet needs an update for this site. Folders and search still work on what is already indexed.',
   unauthenticated: 'Log in to the chat app so Stowlet can read your conversations.',
-  network: 'Network problem while syncing. Will retry on next navigation.',
+  network:
+    'The site could not be reached while syncing. Stowlet will try again the next time you open this page.',
+  'rate-limited':
+    'The site is limiting how fast Stowlet can read your chats, so indexing has paused. It continues the next time you open this page, or press Sync in a few minutes.',
   disabled: 'This site is temporarily disabled by the Stowlet team.',
   disconnected: 'Stowlet was updated. Reload this page to keep using it.',
 };
+
+const count = (n: number): string => n.toLocaleString('en-US');
+
+/** What a running sync is doing, in the whole history's numbers. Nothing when there is nothing to read. */
+function progressText(progress: SyncProgress): string | null {
+  if (progress.phase === 'listing') return `Finding your chats… ${count(progress.found)} so far`;
+  if (progress.done >= progress.total) return null;
+  return `Indexing ${count(progress.done)} of ${count(progress.total)} chats. You can keep using the site.`;
+}
 
 export function StatusBanner() {
   const status = useStowlet((s) => s.status);
   const notice = useStowlet((s) => s.notice);
   const progress = useStowlet((s) => s.progress);
+  const waiting = useStowlet((s) => s.waiting);
+  const unread = useStowlet((s) => s.unread);
+  const syncElsewhere = useStowlet((s) => s.syncElsewhere);
   const exportProgress = useStowlet((s) => s.exportProgress);
   const upgrade = useStowlet((s) => s.upgrade);
   const dismissUpgrade = useStowlet((s) => s.dismissUpgrade);
@@ -44,9 +60,30 @@ export function StatusBanner() {
           )}
         </div>
       )}
-      {status === 'syncing' && progress && progress.total > 0 && (
-        <p className="px-2 text-[11px] text-(--g-fg-muted)" role="status">
-          Indexing {progress.done}/{progress.total}
+      {status === 'syncing' && progress && (
+        <p
+          className="px-2 text-[11px] text-(--g-fg-muted)"
+          role="status"
+          data-testid="sync-progress"
+        >
+          {waiting
+            ? 'The site asked Stowlet to slow down. Waiting a moment…'
+            : progressText(progress)}
+        </p>
+      )}
+      {status !== 'syncing' && syncElsewhere && (
+        <p
+          className="px-2 text-[11px] text-(--g-fg-muted)"
+          role="status"
+          data-testid="sync-elsewhere"
+        >
+          Another tab is indexing this site. This panel updates when it is done.
+        </p>
+      )}
+      {status === 'ready' && unread > 0 && (
+        <p className="px-2 text-[11px] text-(--g-fg-muted)" role="status" data-testid="unread">
+          {unread === 1 ? '1 chat' : `${count(unread)} chats`} could not be read and cannot be
+          searched by content yet. Stowlet tries again at the next sync.
         </p>
       )}
       {exportProgress && (

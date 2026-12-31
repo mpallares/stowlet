@@ -28,6 +28,7 @@ import {
 } from '@/lib/export';
 import { errorKind, log } from '@/lib/log';
 import { syncVendor, type SyncProgress } from '@/lib/search/indexer';
+import { createPacer } from '@/lib/search/pace';
 import type { SearchHit } from '@/lib/search/SearchIndex';
 
 export type AdapterStatus =
@@ -39,6 +40,8 @@ export type AdapterStatus =
   | 'needs-update'
   | 'unauthenticated'
   | 'network'
+  /** The site answered "too many requests" for longer than a run waits. Indexing goes on later. */
+  | 'rate-limited'
   | 'disabled'
   /** This page lost its link to the extension (it was updated or reloaded). Final until reload. */
   | 'disconnected';
@@ -73,6 +76,17 @@ export interface StowletDeps {
   /** Whether the user has agreed to Stowlet reading their chats. */
   readConsent: () => Promise<boolean>;
   writeConsent: (granted: boolean) => Promise<void>;
+  /** Resolves after `ms`, or sooner when `signal` aborts. Never rejects. */
+  sleep: (ms: number, signal?: AbortSignal) => Promise<void>;
+  /** When this site's whole list was last read to its end; null when never. */
+  readFullListAt: () => Promise<number | null>;
+  writeFullListAt: (at: number) => Promise<void>;
+  /**
+   * Runs `run` unless another tab of this site is already syncing, and then answers null. Two
+   * tabs reading side by side would double the pace the site sees and fetch everything twice.
+   */
+  syncLock: <T>(run: () => Promise<T>) => Promise<T | null>;
+  now?: () => number;
   reloadPage: () => void;
 }
 
@@ -97,6 +111,12 @@ export interface StowletState {
   panelOpen: boolean;
   currentConversationId: string | null;
   progress: SyncProgress | null;
+  /** True while a sync waits because the site asked to slow down. */
+  waiting: boolean;
+  /** Conversations the last sync could not read; they are tried again by the next one. */
+  unread: number;
+  /** Another tab of this site is doing the syncing. */
+  syncElsewhere: boolean;
   /** Set when the user tried something their plan does not include. */
   upgrade: UpgradeReason | null;
   /** Non-null while a folder export is fetching conversations. */
@@ -112,7 +132,15 @@ export interface StowletState {
   consentChanged: (granted: boolean) => Promise<void>;
   /** Re-reads the license from the background, e.g. after a key was saved in the popup. */
   reloadLicense: () => Promise<void>;
-  sync: () => Promise<void>;
+  /**
+   * Looks for new and changed conversations and indexes what is missing. `full` reads the
+   * site's whole list, which is also done by itself once a day and notices deleted chats.
+   */
+  sync: (opts?: { full?: boolean }) => Promise<void>;
+  /** The address changed. Updates which chat is open and looks for it when it is not known. */
+  navigated: () => void;
+  /** Another panel changed the stored data, or a sync in another tab finished. */
+  changedElsewhere: () => Promise<void>;
   refresh: () => Promise<void>;
   setQuery: (q: string) => void;
   setView: (view: View) => void;
@@ -148,6 +176,8 @@ const STATUS_FOR_ERROR: Record<AdapterErrorCode, AdapterStatus> = {
   'needs-update': 'needs-update',
   unauthenticated: 'unauthenticated',
   network: 'network',
+  'rate-limited': 'rate-limited',
+  'server-error': 'network',
   'not-found': 'ready',
   disabled: 'disabled',
   unknown: 'needs-update',
@@ -158,10 +188,17 @@ const LOAD_FAILURE: Record<AdapterErrorCode, string> = {
   'needs-update': 'Stowlet needs an update for this site',
   unauthenticated: 'you are not logged in to the chat app',
   network: 'there was a network problem',
+  'rate-limited': 'the site is limiting requests right now, try again in a few minutes',
+  'server-error': 'the site did not answer properly',
   'not-found': 'the chat no longer exists on the site',
   disabled: 'this site is temporarily disabled',
   unknown: 'something unexpected happened',
 };
+
+/** A whole listing at least this often, so chats deleted on the site disappear here too. */
+const FULL_LIST_EVERY_MS = 24 * 60 * 60 * 1000;
+/** A chat that was just started is looked for after this, to give the site time to list it. */
+const NEW_CHAT_CHECK_DELAY_MS = 8_000;
 
 export type StowletStore = StoreApi<StowletState>;
 
@@ -177,6 +214,9 @@ export function createStowletStore(deps: StowletDeps): StowletStore {
   let consented = false;
   let siteEnabled = true;
   let stopSync = new AbortController();
+  const now = deps.now ?? Date.now;
+  /** Unknown chats already looked for since the page loaded: one look each. */
+  const lookedFor = new Set<string>();
 
   return createStore<StowletState>()((set, get) => {
     const runSearch = async (): Promise<void> => {
@@ -249,6 +289,9 @@ export function createStowletStore(deps: StowletDeps): StowletStore {
       panelOpen: true,
       currentConversationId: null,
       progress: null,
+      waiting: false,
+      unread: 0,
+      syncElsewhere: false,
       upgrade: null,
       exportProgress: null,
       lastError: null,
@@ -290,7 +333,12 @@ export function createStowletStore(deps: StowletDeps): StowletStore {
           // Stop at once: no further request to the chat site, and the first-run screen is back.
           consented = false;
           stopSync.abort();
-          set({ status: 'needs-consent', progress: null, currentConversationId: null });
+          set({
+            status: 'needs-consent',
+            progress: null,
+            waiting: false,
+            currentConversationId: null,
+          });
           return;
         }
         if (consented) return;
@@ -307,19 +355,37 @@ export function createStowletStore(deps: StowletDeps): StowletStore {
         await get().sync();
       },
 
-      async sync() {
+      async sync(opts = {}) {
         if (syncing) return syncing;
         if (!consented || get().status === 'disconnected' || get().status === 'disabled') return;
         const { signal } = stopSync;
         syncing = (async () => {
-          set({ status: 'syncing', progress: null });
+          set({ status: 'syncing', progress: null, waiting: false, syncElsewhere: false });
           let status: AdapterStatus = 'ready';
           try {
-            const outcome = await syncVendor(adapter, data, {
-              onProgress: (progress) => set({ progress }),
-              signal,
-            });
-            if (!outcome.ok) status = STATUS_FOR_ERROR[outcome.error.code];
+            const last = await deps.readFullListAt().catch(() => null);
+            const full = opts.full === true || last === null || now() - last > FULL_LIST_EVERY_MS;
+            const outcome = await deps.syncLock(() =>
+              syncVendor(adapter, data, {
+                full,
+                sleep: deps.sleep,
+                now,
+                signal,
+                onProgress: (progress) => set({ progress }),
+                onWaiting: (waiting) => set({ waiting }),
+                onListed: () =>
+                  void get()
+                    .refresh()
+                    .catch(() => undefined),
+              }),
+            );
+            if (outcome === null) {
+              set({ syncElsewhere: true });
+            } else {
+              if (outcome.error) status = STATUS_FOR_ERROR[outcome.error.code];
+              if (outcome.complete) await deps.writeFullListAt(now()).catch(() => undefined);
+              set({ unread: outcome.failed });
+            }
             await get().refresh();
           } catch (e) {
             // The data layer could not be reached or could not save. What is already stored
@@ -329,12 +395,32 @@ export function createStowletStore(deps: StowletDeps): StowletStore {
           }
           // Disconnected, or consent withdrawn while it ran: that state stays.
           if (get().status !== 'syncing') return;
-          set({ status, progress: null });
+          set({ status, progress: null, waiting: false });
           await runSearch();
         })().finally(() => {
           syncing = null;
         });
         return syncing;
+      },
+
+      navigated() {
+        if (!consented) return;
+        const id = adapter.getCurrentConversationId();
+        set({ currentConversationId: id });
+        if (id === null || lookedFor.has(id)) return;
+        if (get().conversations.some((c) => c.conversationId === id)) return;
+        // Most likely a chat that was just started. One look for it, a little later; the next
+        // page load would find it anyway.
+        lookedFor.add(id);
+        const { signal } = stopSync;
+        void deps.sleep(NEW_CHAT_CHECK_DELAY_MS, signal).then(() => {
+          if (!signal.aborted) void get().sync();
+        });
+      },
+
+      async changedElsewhere() {
+        set({ syncElsewhere: false });
+        await get().refresh();
       },
 
       async refresh() {
@@ -431,8 +517,7 @@ export function createStowletStore(deps: StowletDeps): StowletStore {
       exportConversation: (key, format) =>
         guard('export', async () => {
           if (format === 'json' && !get().requirePro('json-export')) return;
-          const conversationId = key.slice(adapter.id.length + 1);
-          const result = await adapter.getConversation(conversationId);
+          const result = await adapter.getConversation(splitConversationKey(key).conversationId);
           if (!result.ok) {
             set({
               lastError: `Could not load the conversation: ${LOAD_FAILURE[result.error.code]}.`,
@@ -466,15 +551,24 @@ export function createStowletStore(deps: StowletDeps): StowletStore {
           const entries: ZipEntry[] = [];
           const used = new Set<string>();
           let failed = 0;
+          // The same pauses as indexing, and the same patience when the site says to slow down.
+          const pacer = createPacer({ sleep: deps.sleep, now });
           try {
             for (const entry of mine) {
-              const result = await adapter.getConversation(entry.conversationId);
+              const result = await pacer.call('conversation', () =>
+                adapter.getConversation(entry.conversationId),
+              );
+              if (result === null) break;
               if (result.ok) {
                 const file = await deps.buildExport(result.value, format, extrasFor(entry.key));
                 entries.push({
                   path: uniquePath(used, entry.dir + file.filename),
                   content: file.content,
                 });
+              } else if (result.error.code === 'rate-limited') {
+                // Still refused after every wait: the rest would only wait as long, one by one.
+                failed = mine.length - entries.length;
+                break;
               } else {
                 failed += 1;
               }

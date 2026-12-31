@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import type { Conversation, DataCallResult } from '@stowlet/shared';
+import type { Conversation, ConversationSummary, DataCallResult, VendorId } from '@stowlet/shared';
 import { MockAdapter } from '@/adapters/mock/MockAdapter';
+import type { DataApi } from '@/data/api';
 import { createLocalData } from '@/data/local';
 import { createRemoteData, serveDataCall } from '@/data/rpc';
 import { FolderLimitError, getDb, listConversationMeta, loadSerializedIndex } from '@/db';
@@ -25,25 +26,41 @@ const summary = ({ id, title, createdAt, updatedAt }: Conversation) => ({
   updatedAt,
 });
 
+const sleep = (): Promise<void> => Promise.resolve();
+/** Two listings in the same millisecond could not be told apart; real ones are seconds apart. */
+const tick = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 3));
+
+/** What a sync does with a site's list: merge it, and when it is the whole list, prune. */
+async function listed(
+  data: DataApi,
+  vendorId: VendorId,
+  items: ConversationSummary[],
+  complete = true,
+): ReturnType<DataApi['syncBegin']> {
+  await tick();
+  const { seenAt } = await data.syncPage(vendorId, items);
+  return data.syncBegin(vendorId, complete ? seenAt : null);
+}
+
 describe('syncVendor through the data layer', () => {
   it('indexes every conversation on first run and only changed ones afterwards', async () => {
     const adapter = mock();
     const data = createLocalData();
 
-    const first = await syncVendor(adapter, data);
-    expect(first).toMatchObject({ ok: true, listed: 5, indexed: 5, failed: 0 });
+    const first = await syncVendor(adapter, data, { sleep });
+    expect(first).toMatchObject({ error: null, listed: 5, indexed: 5, failed: 0 });
     expect(adapter.calls.get).toBe(5);
     expect(await data.search('acetone', 'mock')).toHaveLength(1);
 
-    const second = await syncVendor(adapter, data);
-    expect(second).toMatchObject({ ok: true, indexed: 0 });
+    const second = await syncVendor(adapter, data, { sleep });
+    expect(second).toMatchObject({ error: null, indexed: 0 });
     expect(adapter.calls.get).toBe(5);
 
     adapter.touch('mock-0002', [
       { role: 'assistant', text: 'xylophone lifetimes', ts: Date.now() },
     ]);
-    const third = await syncVendor(adapter, data);
-    expect(third).toMatchObject({ ok: true, indexed: 1 });
+    const third = await syncVendor(adapter, data, { sleep });
+    expect(third).toMatchObject({ error: null, indexed: 1 });
     expect(adapter.calls.get).toBe(6);
     expect((await data.search('xylophone', 'mock')).map((h) => h.id)).toEqual(['mock:mock-0002']);
 
@@ -56,7 +73,7 @@ describe('syncVendor through the data layer', () => {
   it('removes conversations the vendor deleted, but only from a complete list', async () => {
     const adapter = mock();
     const data = createLocalData();
-    await syncVendor(adapter, data);
+    await syncVendor(adapter, data, { sleep });
     const before = await listConversationMeta('mock');
     expect(before.length).toBeGreaterThan(1);
     const victim = before[0]?.conversationId ?? '';
@@ -68,23 +85,30 @@ describe('syncVendor through the data layer', () => {
     expect(await storedHas()).toBe(true);
 
     adapter.remove(victim);
-    adapter.listComplete = false;
-    const partial = await syncVendor(adapter, data);
-    expect(partial.ok && partial.removed).toBe(0);
+    await tick();
+    adapter.listPartial = true;
+    const partial = await syncVendor(adapter, data, { sleep, full: true });
+    expect(partial).toMatchObject({ complete: false, removed: 0 });
     expect(await storedHas()).toBe(true);
     expect((await listConversationMeta('mock')).length).toBe(before.length);
 
-    adapter.listComplete = true;
-    const full = await syncVendor(adapter, data);
-    expect(full.ok && full.removed).toBe(1);
+    await tick();
+    adapter.listPartial = false;
+    const full = await syncVendor(adapter, data, { sleep, full: true });
+    expect(full).toMatchObject({ complete: true, removed: 1 });
     expect(await storedHas()).toBe(false);
     expect((await listConversationMeta('mock')).map((c) => c.id)).not.toContain(key);
     expect((await loadSerializedIndex())?.docCount).toBe(before.length - 1);
   });
 
   it('surfaces adapter failures instead of throwing', async () => {
-    const result = await syncVendor(mock({ failWith: 'needs-update' }), createLocalData());
-    expect(result).toEqual({ ok: false, error: { code: 'needs-update', message: 'Mock failure' } });
+    const result = await syncVendor(mock({ failWith: 'needs-update' }), createLocalData(), {
+      sleep,
+    });
+    expect(result).toMatchObject({
+      error: { code: 'needs-update', message: 'Mock failure' },
+      indexed: 0,
+    });
   });
 });
 
@@ -92,7 +116,7 @@ describe('indexing survives an interrupted run', () => {
   it('fetches again whatever was indexed but never saved', async () => {
     const chats = [chat('a', 'alpha'), chat('b', 'beta'), chat('c', 'gamma')];
     const data = createLocalData();
-    const begun = await data.syncBegin('mock', chats.map(summary), true);
+    const begun = await listed(data, 'mock', chats.map(summary));
     expect(begun.stale).toHaveLength(3);
     for (const c of chats) await data.syncConversation('mock', c);
     // The tab closes here: `syncEnd` never runs, and later Chrome stops the idle worker.
@@ -102,28 +126,35 @@ describe('indexing survives an interrupted run', () => {
     );
 
     const afterRestart = createLocalData();
-    const again = await afterRestart.syncBegin('mock', chats.map(summary), true);
+    const again = await listed(afterRestart, 'mock', chats.map(summary));
     expect(again.stale).toHaveLength(3);
     for (const c of chats) await afterRestart.syncConversation('mock', c);
     await afterRestart.syncEnd();
 
     const fresh = createLocalData();
     expect(await fresh.search('gamma', 'mock')).toHaveLength(1);
-    expect((await fresh.syncBegin('mock', chats.map(summary), true)).stale).toEqual([]);
+    expect((await listed(fresh, 'mock', chats.map(summary))).stale).toEqual([]);
   });
 
-  it('saves in batches during a long run, so an interruption loses little', async () => {
+  it('saves now and then during a long run, so an interruption loses little', async () => {
     const chats = Array.from({ length: 30 }, (_, i) => chat(`c${i}`, `word${i}`));
-    const data = createLocalData();
-    await data.syncBegin('mock', chats.map(summary), true);
-    for (const c of chats) await data.syncConversation('mock', c);
-    // No `syncEnd`: the first 25 were saved together with their index, the last 5 were not.
+    let clock = 1_000_000;
+    const data = createLocalData({ now: () => clock });
+    await listed(data, 'mock', chats.map(summary));
+    // Twenty chats in the first half minute: nothing is saved yet.
+    for (const c of chats.slice(0, 20)) await data.syncConversation('mock', c);
+    expect(await loadSerializedIndex()).toBeUndefined();
+    // The next one comes after the half minute and takes the save with it.
+    clock += 31_000;
+    for (const c of chats.slice(20, 25)) await data.syncConversation('mock', c);
+    for (const c of chats.slice(25)) await data.syncConversation('mock', c);
+    // No `syncEnd`: the first 21 were saved together with their index, the last 9 were not.
     const metas = await listConversationMeta('mock');
-    expect(metas.filter((m) => m.indexedUpdatedAt !== null)).toHaveLength(25);
-    expect((await loadSerializedIndex())?.docCount).toBe(25);
+    expect(metas.filter((m) => m.indexedUpdatedAt !== null)).toHaveLength(21);
+    expect((await loadSerializedIndex())?.docCount).toBe(21);
 
     const afterRestart = createLocalData();
-    expect((await afterRestart.syncBegin('mock', chats.map(summary), true)).stale).toHaveLength(5);
+    expect((await listed(afterRestart, 'mock', chats.map(summary))).stale).toHaveLength(9);
     expect((await afterRestart.search('word3', 'mock')).map((h) => h.id)).toContain('mock:c3');
     expect((await afterRestart.search('word29', 'mock')).map((h) => h.id)).not.toContain(
       'mock:c29',
@@ -133,13 +164,13 @@ describe('indexing survives an interrupted run', () => {
   it('treats every chat as unindexed when the stored index cannot be read', async () => {
     const chats = [chat('a', 'alpha'), chat('b', 'beta')];
     const data = createLocalData();
-    await data.syncBegin('mock', chats.map(summary), true);
+    await listed(data, 'mock', chats.map(summary));
     for (const c of chats) await data.syncConversation('mock', c);
     await data.syncEnd();
 
     await getDb().search_index.put({ id: 'main', json: 'garbage', docCount: 2, updatedAt: 1 });
     const afterRestart = createLocalData();
-    expect((await afterRestart.syncBegin('mock', chats.map(summary), true)).stale).toHaveLength(2);
+    expect((await listed(afterRestart, 'mock', chats.map(summary))).stale).toHaveLength(2);
   });
 });
 
@@ -148,9 +179,9 @@ describe('one database for every site', () => {
     const data = createLocalData();
     const a = chat('a', 'shared word');
     const b = chat('b', 'shared word');
-    await data.syncBegin('mock', [summary(a)], true);
+    await listed(data, 'mock', [summary(a)]);
     await data.syncConversation('mock', a);
-    await data.syncBegin('claude', [summary(b)], true);
+    await listed(data, 'claude', [summary(b)]);
     await data.syncConversation('claude', b);
     await data.syncEnd();
 
@@ -167,7 +198,7 @@ describe('one database for every site', () => {
     expect(snapshot.elsewhere.map((c) => c.id)).toEqual(['mock:a']);
 
     // A complete list for one site never removes the other site's conversations.
-    expect((await data.syncBegin('mock', [], true)).removed).toBe(1);
+    expect((await listed(data, 'mock', [])).removed).toBe(1);
     expect((await data.snapshot('claude')).conversations).toHaveLength(1);
   });
 });
@@ -176,8 +207,8 @@ describe('chats kept from other sites', () => {
   it('lists the ones in a folder or with a tag, and nothing else', async () => {
     const data = createLocalData();
     const chats = ['filed', 'tagged', 'both', 'loose'].map((id) => chat(id, 'text'));
-    await data.syncBegin('mock', chats.map(summary), true);
-    await data.syncBegin('claude', [summary(chat('here', 'text'))], true);
+    await listed(data, 'mock', chats.map(summary));
+    await listed(data, 'claude', [summary(chat('here', 'text'))]);
     expect((await data.snapshot('claude')).elsewhere).toEqual([]);
 
     const folder = await data.createFolder({ name: 'Mixed', limit: null });
@@ -198,7 +229,7 @@ describe('chats kept from other sites', () => {
     expect((await data.snapshot('mock')).elsewhere.map((c) => c.id)).toEqual(['claude:here']);
 
     // Once the other site no longer has a chat, it disappears here too.
-    await data.syncBegin('mock', [summary(chat('tagged', 'text'))], true);
+    await listed(data, 'mock', [summary(chat('tagged', 'text'))]);
     expect((await data.snapshot('claude')).elsewhere.map((c) => c.id)).toEqual(['mock:tagged']);
   });
 });

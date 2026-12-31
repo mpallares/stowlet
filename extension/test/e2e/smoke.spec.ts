@@ -386,3 +386,28 @@ test('nothing is read until the first-run screen is agreed to, and it can be tur
   await expect(page.getByTestId('consent')).toBeVisible();
   await expect(other.getByTestId('status')).toHaveAttribute('data-status', 'needs-consent');
 });
+
+test('one tab reads the site at a time, and progress counts the whole history', async ({
+  context,
+}) => {
+  const first = await context.newPage();
+  await first.goto('/');
+  // The first index is paced, so its progress is on screen for a few seconds.
+  await expect(first.getByTestId('sync-progress')).toContainText(/Indexing \d of 5 chats/, {
+    timeout: 15_000,
+  });
+
+  // A second tab of the same site opened meanwhile leaves the reading to the first.
+  const second = await context.newPage();
+  await second.goto('/');
+  await expect(second.getByTestId('sync-elsewhere')).toBeVisible({ timeout: 15_000 });
+  await expect(second.getByTestId('status')).toHaveAttribute('data-status', 'ready');
+
+  // When the first is done, the second shows the result without having asked the site itself.
+  await expect(first.getByTestId('status')).toHaveAttribute('data-status', 'ready', {
+    timeout: 20_000,
+  });
+  await expect(second.getByTestId('sync-elsewhere')).toHaveCount(0);
+  await second.getByTestId('search-input').fill('Sourdough');
+  await expect(second.getByTestId('conversation-link')).toHaveCount(1);
+});

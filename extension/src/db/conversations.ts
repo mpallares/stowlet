@@ -6,11 +6,8 @@ import {
 } from '@stowlet/shared';
 import { getDb, type ConversationMeta } from './schema';
 
-export async function listConversationMeta(vendorId?: VendorId): Promise<ConversationMeta[]> {
-  const db = getDb();
-  const rows = vendorId
-    ? await db.conversations_meta.where('vendorId').equals(vendorId).toArray()
-    : await db.conversations_meta.toArray();
+export async function listConversationMeta(vendorId: VendorId): Promise<ConversationMeta[]> {
+  const rows = await getDb().conversations_meta.where('vendorId').equals(vendorId).toArray();
   return rows.sort((a, b) => b.updatedAt - a.updatedAt);
 }
 
@@ -37,23 +34,18 @@ export async function listKeptElsewhere(vendorId: VendorId): Promise<Conversatio
     .sort((a, b) => b.updatedAt - a.updatedAt);
 }
 
-export async function getConversationMeta(
-  key: ConversationKey,
-): Promise<ConversationMeta | undefined> {
-  return getDb().conversations_meta.get(key);
-}
-
 /**
- * Merges freshly listed summaries into the table. Keeps pins, tags, notes and
- * index markers. Returns the keys whose content is stale and needs (re)indexing.
+ * Merges freshly listed summaries into the table. Keeps pins, tags, notes and index markers.
+ * `fresh` is how many of them were news: not stored yet, or stored with another date or title.
+ * `seenAt` is the time written to each as the moment it was last seen in the site's list.
  */
 export async function upsertSummaries(
   vendorId: VendorId,
   summaries: ConversationSummary[],
-): Promise<ConversationKey[]> {
+): Promise<{ fresh: number; seenAt: number }> {
   const db = getDb();
   const now = Date.now();
-  const stale: ConversationKey[] = [];
+  let fresh = 0;
   await db.transaction('rw', db.conversations_meta, async () => {
     const keys = summaries.map((s) => conversationKey(vendorId, s.id));
     const existing = await db.conversations_meta.bulkGet(keys);
@@ -76,29 +68,39 @@ export async function upsertSummaries(
         preview: prev?.preview ?? '',
         lastSeenAt: now,
       };
-      if (row.indexedUpdatedAt === null || row.updatedAt > row.indexedUpdatedAt) stale.push(key);
+      if (!prev || prev.updatedAt !== row.updatedAt || prev.title !== row.title) fresh += 1;
       return row;
     });
     await db.conversations_meta.bulkPut(rows);
   });
-  return stale;
+  return { fresh, seenAt: now };
 }
 
 /**
- * Deletes local records of this vendor's conversations that are not in `keepIds`,
- * including their folder membership. Call it only with a complete vendor list.
+ * One site's conversations whose content the index does not hold in its current version, most
+ * recently updated first, and how many conversations of that site are stored in all.
+ */
+export async function listStale(
+  vendorId: VendorId,
+): Promise<{ stale: ConversationKey[]; total: number }> {
+  const rows = await getDb().conversations_meta.where('vendorId').equals(vendorId).toArray();
+  const stale = rows
+    .filter((row) => row.indexedUpdatedAt === null || row.updatedAt > row.indexedUpdatedAt)
+    .sort((a, b) => b.updatedAt - a.updatedAt)
+    .map((row) => row.id);
+  return { stale, total: rows.length };
+}
+
+/**
+ * Deletes local records of this vendor's conversations that a listing begun at `since` did not
+ * come across, including their folder membership. Call it only after a complete listing.
  * Returns the removed keys so the caller can drop them from the search index.
  */
-export async function pruneMissing(
-  vendorId: VendorId,
-  keepIds: Iterable<string>,
-): Promise<ConversationKey[]> {
+export async function pruneUnseen(vendorId: VendorId, since: number): Promise<ConversationKey[]> {
   const db = getDb();
-  const keep = new Set<string>();
-  for (const id of keepIds) keep.add(conversationKey(vendorId, id));
   return db.transaction('rw', db.conversations_meta, db.folder_items, async () => {
     const rows = await db.conversations_meta.where('vendorId').equals(vendorId).toArray();
-    const gone = rows.map((r) => r.id).filter((key) => !keep.has(key));
+    const gone = rows.filter((row) => row.lastSeenAt < since).map((row) => row.id);
     if (gone.length === 0) return [];
     await db.conversations_meta.bulkDelete(gone);
     await db.folder_items.bulkDelete(gone);
@@ -127,12 +129,4 @@ export async function setPinned(key: ConversationKey, pinned: boolean): Promise<
     pinned: pinned ? 1 : 0,
     pinnedAt: pinned ? Date.now() : null,
   });
-}
-
-export async function listPinned(vendorId?: VendorId): Promise<ConversationMeta[]> {
-  const db = getDb();
-  const rows = vendorId
-    ? await db.conversations_meta.where('[vendorId+pinned]').equals([vendorId, 1]).toArray()
-    : await db.conversations_meta.where('pinned').equals(1).toArray();
-  return rows.sort((a, b) => (b.pinnedAt ?? 0) - (a.pinnedAt ?? 0));
 }
